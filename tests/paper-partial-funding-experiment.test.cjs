@@ -36,3 +36,31 @@ test('cancelled partial order pays funding on its fill, never on the cancelled r
  assert.equal(result.status,'cancelled');assert.equal(result.remaining,'1');
  assert.equal(estimate('BTCUSDT',true,result.fills,row(3500)).funding,'-0.1');
 });
+test('partial exits reduce settlement quantity in chronological order without changing input',()=>{
+ const flows=[{id:'add',quantity:'0.5',quoteAt:4000},
+  {id:'entry',quantity:'1',quoteAt:1000},
+  {id:'exit',quantity:'0.4',quoteAt:2000,effect:'reduce'}];
+ const before=JSON.stringify(flows);
+ for(const [long,rate,expected] of [[true,'0.001','-0.06'],[false,'0.001','0.06'],
+  [true,'-0.001','0.06'],[false,'-0.001','-0.06']]) {
+  assert.deepEqual(estimate('BTCUSDT',long,flows,row(3000,rate)),{quantity:'0.6',funding:expected,status:'estimated'});
+ }
+ assert.equal(estimate('BTCUSDT',true,flows,row(1500)).funding,'-0.1');
+ assert.equal(estimate('BTCUSDT',true,flows,row(5000)).funding,'-0.11');
+ const closed=[flows[1],{...flows[2],quantity:'1'}];
+ assert.equal(estimate('BTCUSDT',true,closed,row(3000)).funding,'0');
+ assert.deepEqual(estimate('BTCUSDT',true,[...flows,flows[2]],row()),estimate('BTCUSDT',true,flows,row()));
+ assert.deepEqual(estimate('BTCUSDT',true,JSON.parse(before),row()),estimate('BTCUSDT',true,flows,row()));
+ assert.equal(JSON.stringify(flows),before);
+});
+test('invalid exit paths fail and unresolved same-time position changes remain unknown',()=>{
+ const entry={id:'entry',quantity:'1',quoteAt:1000};
+ const exit={id:'exit',quantity:'0.4',quoteAt:2000,effect:'reduce'};
+ for(const flows of [[entry,{...exit,quantity:'1.1'}],[{...exit,quoteAt:500},entry],
+  [entry,{...exit,effect:'reverse'}],[entry,{...exit,effect:null}],[entry,{...entry,effect:'reduce'}]]) {
+  assert.throws(()=>estimate('BTCUSDT',true,flows,row()));
+ }
+ const simultaneous=[entry,{...exit,quoteAt:1000}];
+ assert.deepEqual(estimate('BTCUSDT',true,simultaneous,row()),{quantity:null,funding:null,status:'ambiguous-position-order'});
+ assert.deepEqual(estimate('BTCUSDT',true,[entry,exit],row(2000)),{quantity:null,funding:null,status:'ambiguous-at-settlement'});
+});
