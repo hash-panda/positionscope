@@ -1,5 +1,13 @@
 # PositionScope 数字版本实施与验收计划
 
+## 2026-11-30 部分成交接线补充（设计，未启用）
+
+当前公开安装版为 [v0.2.10](https://github.com/hash-panda/positionscope/releases/tag/v0.2.10)，本节优先于下方历史版本排期。main `2a1452e` 的生产模拟仍按整笔成交；部分成交与部分退出资金费只在隔离实验中验证。
+
+后续按 [部分成交生产接线协议](PARTIAL-EXECUTION-PROTOCOL.md) 推进，复用 [#93](https://github.com/hash-panda/positionscope/issues/93)。第一步只做无网络预算 reducer 与固定守恒向量；再做版本化事件、故障恢复、controller、退出/结算和UI。协议完成不代表上述接线已实现，不能关闭Issue或发布新二进制。旧周期原语义保留、未知版本保留文件并拒绝读取；不迁移旧预览版。
+
+## 历史计划（2026-11-07）
+
 2026-11-07 建立并更新，维护者已授权分阶段实现、独立 PR、验证后合并与发布。GitHub 已核对默认分支为 `main`；工作流暂兼容 `main` / `master`，实际签名以仓库事件中的默认分支为准。当前已发布 [0.2.1](https://github.com/hash-panda/positionscope/releases/tag/v0.2.1)，源码 `fb4c6e0d660875a846dc078e73e672f866e11153`，双架构签名、公证、装订、Gatekeeper 和七资产已核对；阶段记录见[发布验收报告](ops/2026-11-07-numeric-release.md)。
 
 ## 版本与交付约束
