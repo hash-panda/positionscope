@@ -4,20 +4,24 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path');
 const {updateNetwork}=require('../dist/main/services/update-network');
 const {installTarget,verifyReleaseRecord}=require('../dist/main/services/update-install');
 const {LATEST_RELEASE_URL}=require('../dist/main/services/app-updates');
-const {publicUpdateDiagnostics}=require('./update-http-diagnostics.cjs');
+const {publicUpdateDiagnostics,readAfterPublicRateReset}=require('./update-http-diagnostics.cjs');
 const profile=fs.mkdtempSync(path.join(os.tmpdir(),'positionscope-network-smoke-'));
 app.setPath('userData',profile);
-const timeout=setTimeout(()=>{console.error('Public Electron update transport timed out');app.exit(1);},60000);
+const timeout=setTimeout(()=>{console.error('Public Electron update transport timed out');app.exit(1);},150000);
 app.whenReady().then(async()=>{
  let stage='metadata',httpDiagnostics=null;
  try{
   const isolated=session.fromPartition('positionscope-update-transport-smoke'),io=updateNetwork(options=>{
    const request=net.request({...options,session:isolated});
-   // Observe only the fixed public API origin; add no credentials or new requests.
+   // Observe only the fixed public API URL; no credentials are added.
    if(options.url===LATEST_RELEASE_URL)request.on('response',response=>{httpDiagnostics=publicUpdateDiagnostics(response);});
    return request;
   });
-  const release=JSON.parse((await io.read(LATEST_RELEASE_URL,1024*1024)).toString('utf8'));
+  const metadata=await readAfterPublicRateReset(()=>{httpDiagnostics=null;return io.read(LATEST_RELEASE_URL,1024*1024);},()=>httpDiagnostics,Date.now,ms=>{
+   console.log(JSON.stringify({stage:'metadata-backoff',wait_ms:ms,http_diagnostics:httpDiagnostics}));
+   return new Promise(resolve=>setTimeout(resolve,ms));
+  });
+  const release=JSON.parse(metadata.toString('utf8'));
   stage='manifest';const target=installTarget('0.0.0',release,process.arch);
   stage='verification-record';const record=await io.read(target.verificationUrl,256*1024);stage='verify-record';verifyReleaseRecord(record,target,process.getSystemVersion());
   const asset=release.assets.find(a=>a.browser_download_url===target.verificationUrl);
