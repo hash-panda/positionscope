@@ -35,7 +35,7 @@ async function readAfterPublicRateReset(read, diagnostics, now = Date.now,
     const wait = Math.max(resetAt - at + 1000, (retry || 0) * 1000);
     if (wait > 60000) throw error;
     await sleep(wait);
-    if (now() < resetAt) throw error; // Clock rollback / early wake: no early request.
+    if (now() < at + wait) throw error; // Honor reset, retry-after and safety margin even on early wake.
     return read(); // A second failure escapes; no retry loop.
   }
 }

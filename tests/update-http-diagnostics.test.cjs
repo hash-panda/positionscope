@@ -32,6 +32,9 @@ test('unknown, long, stale and inconsistent rate evidence never causes another r
   let calls=0;
   await assert.rejects(readAfterReset(async()=>{calls++;throw error;},()=>valid,()=>100000,async()=>{}),e=>e===error);
   assert.equal(calls,1,'early wake cannot issue an early retry');
+  let clock=100000;calls=0;
+  await assert.rejects(readAfterReset(async()=>{calls++;throw error;},()=>({...valid,retry_after_seconds:20}),()=>clock,async()=>{clock=111000;}),e=>e===error);
+  assert.equal(calls,1,'passing reset alone does not bypass a longer retry-after');
   const parseError=new Error('invalid JSON');calls=0;
   await assert.rejects(readAfterReset(async()=>{calls++;throw parseError;},()=>valid),e=>e===parseError);
   assert.equal(calls,1);
