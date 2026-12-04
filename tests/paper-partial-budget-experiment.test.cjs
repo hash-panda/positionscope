@@ -38,6 +38,8 @@ test('unknown or negative available valuation blocks new exposure and partial fi
   assert.equal(run([reserve,cancel]).reserved,'0','release never requires positive opening budget');
 });
 test('cap, quantity, fee and terminal guards reject malformed fills without altering a replay prefix', () => {
+  assert.throws(()=>run([reserve,{...fill,kind:'unknown-fill'}]),/Unknown budget event/);
+  assert.throws(()=>run([reserve,{...cancel,kind:'unknown-cancel'}]),/Unknown budget event/);
   for (const change of [{price:'101'},{quantity:'2.1'},{quantity:'0'},{price:'NaN'}]) assert.throws(()=>run([reserve,{...fill,...change}]));
   for (const feeRate of ['-0.1','1.1']) assert.throws(()=>run([{...reserve,feeRate}]));
   assert.throws(()=>run([reserve,cancel,fill]),/Terminal/);

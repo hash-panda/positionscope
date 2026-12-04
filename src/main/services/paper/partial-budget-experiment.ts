@@ -30,6 +30,7 @@ export function replayOpeningBudget(events: readonly BudgetEvent[]) {
   };
   let lastAvailable: string | null = null;
   for (const event of events) {
+    if (!['reserve', 'fill', 'cancel'].includes(event.kind)) throw new Error('Unknown budget event');
     identifier(event.id); identifier(event.orderId);
     // Fixed fields and normalized decimal strings make semantic retries deterministic.
     let signature: string;
