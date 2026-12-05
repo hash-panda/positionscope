@@ -44,3 +44,43 @@ test('hedged IDs and multiple venues keep independent event identities during a 
  assert.deepEqual(events.filter(e=>e.kind==='closed'||e.kind==='opened').map(e=>e.exchange),['binance','binance']);
  assert.equal(events.filter(e=>e.kind==='increased').length,2);assert.equal(new Set(events.map(e=>e.id)).size,4);
 });
+
+test('filters snapshot events by exact exchange, symbol, and kind while preserving order', () => {
+  const reversed = { ...p, positionId: 'one-way', instrumentId: 'BTC-USDT-SWAP' };
+  const otherExchange = { ...p, exchange: 'bybit' };
+  const similarSymbol = { ...p, symbol: 'BTCUSDT-PERP' };
+  const reduced = { ...otherExchange, symbol: 'ETHUSDT' };
+  const previous = [reversed, otherExchange, similarSymbol, reduced];
+  const current = [{ ...reversed, positionAmt: '-1' }, { ...reduced, positionAmt: '.5' }];
+  const events = diffPositions(previous, current, 123);
+  assert.deepEqual(events.map(event => event.kind), ['closed', 'closed', 'closed', 'reduced', 'opened']);
+  const [binanceClose, bybitClose, similarClose, , binanceOpen] = events;
+
+  assert.deepEqual(diffPositions(previous, current, 123, { exchange: 'binance' }),
+    [binanceClose, similarClose, binanceOpen]);
+  assert.deepEqual(diffPositions(previous, current, 123, { symbol: 'BTCUSDT' }),
+    [binanceClose, bybitClose, binanceOpen]);
+  assert.deepEqual(diffPositions(previous, current, 123, { kind: 'closed' }),
+    [binanceClose, bybitClose, similarClose]);
+  assert.deepEqual(diffPositions(previous, current, 123, { exchange: 'binance', symbol: 'BTCUSDT' }),
+    [binanceClose, binanceOpen]);
+  assert.deepEqual(diffPositions(previous, current, 123, { exchange: 'binance', symbol: 'BTCUSDT', kind: 'closed' }),
+    [binanceClose]);
+  assert.deepEqual(diffPositions(previous, current, 123, { exchange: 'binance', symbol: 'BTCUSDT', kind: 'reduced' }), []);
+  assert.deepEqual(diffPositions(previous, current, 123, { symbol: 'BTC-USDT-SWAP' }), []);
+  assert.deepEqual(diffPositions(previous, current, 123, undefined), events);
+  assert.deepEqual(diffPositions(previous, current, 123, {}), events);
+});
+
+test('validates both complete snapshots before filtering events', () => {
+  const next = { ...p, positionAmt: '2' };
+  const excluded = { ...p, exchange: 'bybit', positionId: 'one-way' };
+  const invalidQuantity = { ...excluded, positionAmt: 'Infinity' };
+  const duplicate = { ...excluded, positionAmt: '-1' };
+  const filter = { exchange: 'binance' };
+
+  assert.throws(() => diffPositions([p, invalidQuantity], [next], 123, filter), /Invalid snapshot quantity/);
+  assert.throws(() => diffPositions([p], [next, invalidQuantity], 123, filter), /Invalid snapshot quantity/);
+  assert.throws(() => diffPositions([p, excluded, duplicate], [next], 123, filter), /Duplicate snapshot position/);
+  assert.throws(() => diffPositions([p], [next, excluded, duplicate], 123, filter), /Duplicate snapshot position/);
+});
