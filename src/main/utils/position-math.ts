@@ -16,6 +16,7 @@ export function nonnegative(value: unknown): number | null {
   return result;
 }
 export function positionNotional(position: Pick<Position,'positionAmt'|'markPrice'>): number {
+  if (position === null || position === undefined) throw new Error('持仓数据缺失');
   const quantity=numeric(position.positionAmt,'币数量'),mark=numeric(position.markPrice,'标记价');
   const value=Math.abs(quantity)*mark;
   if(!quantity||mark<=0||value<=0||!Number.isFinite(value)) throw new Error('名义价值不可计算');
