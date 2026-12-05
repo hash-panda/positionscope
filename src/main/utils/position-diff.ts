@@ -1,4 +1,5 @@
 import type { Position } from '../types/exchange';
+import { filterPositionEvents, type PositionEventFilter } from './position-event-filter';
 import { positionKey } from './position-order';
 export interface PositionEvent {
   id: string;
@@ -27,7 +28,12 @@ function index(positions: Position[]): Map<string, Position> {
   }
   return result;
 }
-export function diffPositions(previous: Position[], current: Position[], at: number): PositionEvent[] {
+export function diffPositions(
+  previous: Position[],
+  current: Position[],
+  at: number,
+  filter: PositionEventFilter | undefined = undefined,
+): PositionEvent[] {
   const before = index(previous), after = index(current);
   const events: PositionEvent[] = [];
   for (const key of new Set([...before.keys(), ...after.keys()])) {
@@ -40,5 +46,5 @@ export function diffPositions(previous: Position[], current: Position[], at: num
       kind: !old ? 'opened' : !next ? 'closed' : quantity > previousQuantity ? 'increased' : 'reduced',
       previousQuantity, quantity });
   }
-  return events;
+  return filterPositionEvents(events, filter);
 }
