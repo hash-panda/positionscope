@@ -1,5 +1,7 @@
 # 部分成交生产接线协议（设计，尚未实现）
 
+2026-12-05补记：隔离预算replay新增可选的完整冻结PaperPolicy输入；启用时，整笔准入按保守取整名义金额检查allocation、预设损失与feeRate一致性，复用现有政策边界，返回独立政策快照。旧无政策回放显式返回admissionPolicy=null，不能当作政策验收。只覆盖准入，不覆盖补入/固定止损/当前权益再检查、step/槽位或生产接线。重放需将政策与events一起保存；此处不是磁盘事件版本升级。
+
 2026-12-01补记：[隔离开仓预算计算](../src/main/services/paper/partial-budget-experiment.ts)与[六项回归](../tests/paper-partial-budget-experiment.test.cjs)现已实现。只覆盖完整预留、余量重算、实际成交费、撤单释放、语义重试与保守舍入；固定表步骤1–3的预算部分可执行。E/G由调用者提供，本模块不能证明其真实性/时效，也没有allocation/risk、step/槽位、到期、盘口水位、减仓、结算、磁盘事件或生产调用。下面“尚未实现/执行”的描述继续适用于完整协议；不得据此开放生产入口。
 
 日期：2026-11-30。关联 [#93](https://github.com/hash-panda/positionscope/issues/93)。依据 main `2a1452eb884996b3752e87be7b38374e58f85543`。本文固定后续验收，不启用生产部分成交、不更改策略或已保存历史，不构成 Binance 撮合、保证金或盈利保证。

@@ -3,6 +3,39 @@ const { replayOpeningBudget: run } = require('../dist/main/services/paper/partia
 const reserve = {kind:'reserve',id:'admit',orderId:'one',quantity:'2',cap:'100',feeRate:'0.0005',view:{equity:'1000',gross:'0'}};
 const fill = {kind:'fill',id:'fill',orderId:'one',quantity:'0.8',price:'99',view:{equity:'1000',gross:'0'}};
 const cancel = {kind:'cancel',id:'cancel',orderId:'one'};
+const { DEFAULT_PAPER_POLICY } = require('../dist/main/types/paper');
+test('opt-in admission policy checks the full parent quantity before a partial fill', () => {
+  const policy={...DEFAULT_PAPER_POLICY};
+  assert.equal(run([reserve],policy).reserved,'200.1');
+  assert.throws(()=>run([{...reserve,quantity:'2.000000000001'},fill],policy),/allocation exceeded/);
+  assert.throws(()=>run([reserve],{...policy,stopBps:1000}),/preset loss exceeded/);
+  assert.throws(()=>run([{...reserve,feeRate:'0.0004'}],policy),/fee policy mismatch/);
+  assert.equal(run([reserve]).admissionPolicy,null,'legacy arithmetic replay remains explicitly unchecked');
+});
+test('exact risk boundary passes but a subunit overage cannot be rounded away', () => {
+  const policy={...DEFAULT_PAPER_POLICY,allocationBps:2500,stopBps:486}; // 486 + 2*(5+2) = 500bps: 200*5%=10
+  assert.equal(run([reserve],policy).reserved,'200.1');
+  assert.throws(()=>run([{...reserve,quantity:'2.000000000001'}],policy),/preset loss exceeded/);
+  assert.throws(()=>run([{...reserve,quantity:'0.000000000001',cap:'0.01',view:{equity:'0.000000000001',gross:'0'}}],policy),/allocation exceeded/);
+});
+test('invalid or unknown policy inputs cannot authorize an order or widen existing safety bounds', () => {
+  assert.throws(()=>run([reserve],null));
+  for (const change of [{allocationBps:2501},{riskBps:101},{stopBps:49},{feeBps:0},{slippageBps:0},{version:''},{riskBps:NaN}]) {
+    assert.throws(()=>run([reserve],{...DEFAULT_PAPER_POLICY,...change}));
+  }
+  for (const equity of [null,'0','-1']) assert.throws(()=>run([{...reserve,view:{equity,gross:'0'}}],DEFAULT_PAPER_POLICY));
+});
+test('policy provenance is copied, JSON replay is stable, and admission does not replace shared reserves', () => {
+  const policy={...DEFAULT_PAPER_POLICY,version:'synthetic-frozen'}, events=[reserve,fill,cancel];
+  const before=JSON.stringify({policy,events}), result=run(events,policy);
+  const restored=JSON.parse(before);
+  assert.deepEqual(run(restored.events,restored.policy),result);
+  assert.equal(JSON.stringify({policy,events}),before);
+  policy.feeBps=10; assert.equal(result.admissionPolicy.feeBps,5);
+  assert.equal(run([reserve],{...DEFAULT_PAPER_POLICY,unrecognized:'discard'}).admissionPolicy.unrecognized,undefined);
+  const repeated=Array.from({length:5},(_,i)=>({...reserve,id:'event'+i,orderId:'order'+i}));
+  assert.throws(()=>run(repeated,DEFAULT_PAPER_POLICY),/Insufficient opening budget/);
+});
 test('protocol opening vector reserves full quantity, charges actual fill and cancels only remainder', () => {
   assert.equal(run([reserve]).reserved,'200.1');
   assert.equal(run([reserve]).availableAfterLastEvent,'799.9');

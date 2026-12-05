@@ -1,4 +1,6 @@
 import { decimal as d, format as f, SCALE, ceilPositive } from './decimal';
+import type { PaperPolicy } from '../../types/paper';
+import { validatePolicy } from './engine';
 
 interface BudgetView { equity: string | null; gross: string | null }
 export type BudgetEvent =
@@ -10,7 +12,17 @@ export type BudgetEvent =
  * Views must be independently verified by the future caller; this module cannot attest freshness.
  * Policy/step/slot checks, expiry, watermarks, exits and durable atomic batches remain separate gates.
  */
-export function replayOpeningBudget(events: readonly BudgetEvent[]) {
+export function replayOpeningBudget(events: readonly BudgetEvent[], admissionPolicy?: PaperPolicy) {
+  // One policy for this isolated replay. The caller must retain it alongside the event journal.
+  // This is admission only: later fills still require a separate fixed-stop/current-equity gate.
+  if (admissionPolicy !== undefined) validatePolicy(admissionPolicy);
+  const policy: PaperPolicy | null = admissionPolicy === undefined ? null : {
+    version: admissionPolicy.version, allocationBps: admissionPolicy.allocationBps, riskBps: admissionPolicy.riskBps,
+    stopBps: admissionPolicy.stopBps, targetBps: admissionPolicy.targetBps, maxHoldMinutes: admissionPolicy.maxHoldMinutes,
+    maxPositions: admissionPolicy.maxPositions, feeBps: admissionPolicy.feeBps, slippageBps: admissionPolicy.slippageBps,
+    callsPerDay: admissionPolicy.callsPerDay, intervalMinutes: admissionPolicy.intervalMinutes,
+  };
+  if (policy) validatePolicy(policy);
   const orders: { id: string; quantity: string; remaining: string; cap: string; feeRate: string;
     status: 'pending' | 'partial' | 'filled' | 'cancelled'; notional: string; fees: string }[] = [];
   const seen = new Map<string, string>();
@@ -51,6 +63,17 @@ export function replayOpeningBudget(events: readonly BudgetEvent[]) {
       if (order) throw new Error('Duplicate budget order');
       const q = positive(event.quantity), cap = positive(event.cap), rate = d(event.feeRate);
       if (rate < 0n || rate > SCALE) throw new Error('Invalid budget fee rate');
+      if (policy) {
+        if (rate * 10000n !== BigInt(policy.feeBps) * SCALE) throw new Error('Admission fee policy mismatch');
+        if (event.view.equity === null) throw new Error('Unknown admission equity');
+        const equity = d(event.view.equity), notional = ceilPositive(q * cap, SCALE);
+        // Round exposure upward; compare products exactly rather than rounding a tiny loss to zero.
+        if (equity <= 0n || notional * 10000n > equity * BigInt(policy.allocationBps)) {
+          throw new Error('Admission allocation exceeded');
+        }
+        const lossBps = BigInt(policy.stopBps + 2 * (policy.feeBps + policy.slippageBps));
+        if (notional * lossBps > equity * BigInt(policy.riskBps)) throw new Error('Admission preset loss exceeded');
+      }
       const amount = reserve(q, cap, rate), a = available(event.view);
       if (amount > a) throw new Error('Insufficient opening budget');
       orders.push({ id: event.orderId, quantity: f(q), remaining: f(q), cap: f(cap), feeRate: f(rate),
@@ -82,5 +105,5 @@ export function replayOpeningBudget(events: readonly BudgetEvent[]) {
     }
     seen.set(event.id, signature);
   }
-  return { orders, reserved: f(totalReserve()), availableAfterLastEvent: lastAvailable };
+  return { orders, reserved: f(totalReserve()), availableAfterLastEvent: lastAvailable, admissionPolicy: policy };
 }
