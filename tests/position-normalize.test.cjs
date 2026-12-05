@@ -2,7 +2,7 @@ const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const crypto=require('node:crypto');
 const {normalizeOKXPosition:okx,normalizeBinancePosition:binance,normalizeBybitPosition:bybit,bybitMode}=require('../dist/main/services/position-normalize');
-const {liquidationDistance,sumKnown,numeric}=require('../dist/main/utils/position-math');
+const {liquidationDistance,sumKnown,numeric,positionNotional}=require('../dist/main/utils/position-math');
 const {buildRiskFacts}=require('../dist/main/services/ai/risk-facts');
 const spec={ctType:'linear',settleCcy:'USDT',ctValCcy:'BTC',ctVal:'.01',ctMult:'100'};
 const raw={instId:'BTC-USDT-SWAP',posId:'synthetic-1',pos:'20',posSide:'short',mgnMode:'isolated',markPx:'100',avgPx:'110',upl:'2',margin:'8',imr:'4',mmr:'1',liqPx:'150',lever:'5',uTime:'1000'};
@@ -28,6 +28,13 @@ test('unknown totals propagate, liquidation uses side and never turns missing va
  assert.equal(liquidationDistance({positionAmt:'1',markPrice:'100',liquidationPrice:'50'}),.5);
  assert.equal(liquidationDistance({positionAmt:'1',markPrice:'100',liquidationPrice:'110'}),-.1);
  assert.equal(liquidationDistance({positionAmt:'1',markPrice:'100',liquidationPrice:null}),null);
+});
+test('position notional rejects missing positions and uses absolute quantity', () => {
+  const missingPositionError = {constructor: Error, message: '持仓数据缺失'};
+  assert.throws(() => positionNotional(null), missingPositionError);
+  assert.throws(() => positionNotional(undefined), missingPositionError);
+  assert.equal(positionNotional({positionAmt: '2', markPrice: '100'}), 200);
+  assert.equal(positionNotional({positionAmt: '-2', markPrice: '100'}), 200);
 });
 test('scenario facts preserve independent exchange equity and proportional coherent price paths',()=>{
  const p=okx(raw,spec);const facts=buildRiskFacts([p],[{exchange:'okx',totalMarginBalance:null,marginFacts:{scope:'adjusted',currency:'USD',mode:'portfolio',equity:30,initialMargin:null,maintenanceMargin:2}}]);
