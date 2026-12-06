@@ -1,9 +1,44 @@
 const test = require('node:test'), assert = require('node:assert/strict');
 const { replayOpeningBudget: run } = require('../dist/main/services/paper/partial-budget-experiment');
-const reserve = {kind:'reserve',id:'admit',orderId:'one',quantity:'2',cap:'100',feeRate:'0.0005',view:{equity:'1000',gross:'0'}};
-const fill = {kind:'fill',id:'fill',orderId:'one',quantity:'0.8',price:'99',view:{equity:'1000',gross:'0'}};
+const reserve = {kind:'reserve',id:'admit',orderId:'one',quantity:'2',cap:'100',feeRate:'0.0005',view:{equity:'1000',gross:'0'},direction:'long'};
+const fill = {kind:'fill',id:'fill',orderId:'one',quantity:'0.8',price:'99',view:{equity:'1000',gross:'0'},postView:{equity:'999.9604',gross:'79.2'},positionMark:'99'};
 const cancel = {kind:'cancel',id:'cancel',orderId:'one'};
 const { DEFAULT_PAPER_POLICY } = require('../dist/main/types/paper');
+test('policy fills freeze first stop and use post-fee valuation through partial-fill replay', () => {
+  const events=[reserve,fill], first=run(events,DEFAULT_PAPER_POLICY);
+  assert.equal(first.orders[0].stop,'97.02');
+  assert.equal(first.availableAfterLastEvent,'800.7004');
+  const second={...fill,id:'second',quantity:'0.2',price:'98',view:{equity:'999.1604',gross:'78.4'},postView:{equity:'999.1506',gross:'98'},positionMark:'98'};
+  const result=run([...events,second],DEFAULT_PAPER_POLICY);
+  assert.equal(result.orders[0].stop,'97.02');
+  assert.equal(result.orders[0].entryCostNumerator,(800000000000n*99000000000000n+200000000000n*98000000000000n).toString());
+  assert.deepEqual(run(JSON.parse(JSON.stringify([...events,second,second])),DEFAULT_PAPER_POLICY),result);
+  assert.throws(()=>run([...events,second,{...second,positionMark:'98.1'}],DEFAULT_PAPER_POLICY),/Conflicting/);
+});
+test('long and short top-ups cannot reset the stop to conceal larger remaining risk', () => {
+  for(const direction of ['long','short']) {
+    const firstPrice=direction==='long'?'90':'100', nextPrice=direction==='long'?'100':'90';
+    const one={...fill,price:firstPrice,positionMark:firstPrice,postView:{equity:direction==='long'?'999.964':'999.96',gross:direction==='long'?'72':'80'}};
+    const two={...fill,id:'top-up',quantity:'1.2',price:nextPrice,positionMark:nextPrice,view:{equity:direction==='long'?'1007.964':'1007.96',gross:direction==='long'?'80':'72'},postView:{equity:direction==='long'?'1007.904':'1007.906',gross:direction==='long'?'200':'180'}};
+    assert.throws(()=>run([{...reserve,direction},one,two],DEFAULT_PAPER_POLICY),/Fixed-stop risk exceeded/);
+    assert.equal(run([{...reserve,direction},one],DEFAULT_PAPER_POLICY).orders[0].stop,direction==='long'?'88.2':'102');
+  }
+});
+test('missing direction, post valuation, crossed stop and underestimated gross reject policy fills', () => {
+  assert.throws(()=>run([{...reserve,direction:undefined}],DEFAULT_PAPER_POLICY),/direction/);
+  for(const change of [{postView:undefined},{positionMark:undefined},{postView:{equity:null,gross:'80'}},{positionMark:'97'},{postView:{equity:'1000',gross:'1'}}]) {
+    assert.throws(()=>run([reserve,{...fill,...change}],DEFAULT_PAPER_POLICY));
+  }
+  assert.equal(run([reserve,fill,cancel],DEFAULT_PAPER_POLICY).reserved,'0');
+});
+test('current losses tighten fill limits and current gains cannot enlarge frozen limits', () => {
+  const full={...fill,quantity:'2',price:'99',positionMark:'99'};
+  assert.throws(()=>run([reserve,{...full,view:{equity:'900.099',gross:'0'},postView:{equity:'900',gross:'198'}}],DEFAULT_PAPER_POLICY),/exposure exceeded/);
+  assert.throws(()=>run([reserve,{...full,positionMark:'101',view:{equity:'1996.099',gross:'0'},postView:{equity:'2000',gross:'202'}}],DEFAULT_PAPER_POLICY),/exposure exceeded/);
+  assert.throws(()=>run([reserve,{...fill,view:{equity:'300.0396',gross:'0'},postView:{equity:'300',gross:'79.2'}}],DEFAULT_PAPER_POLICY),/exposure exceeded/);
+  assert.throws(()=>run([reserve,{...fill,postView:{equity:'1000',gross:'79.2'}}],DEFAULT_PAPER_POLICY),/Inconsistent/);
+  assert.throws(()=>run([reserve,{...fill,postView:{equity:'999.9604',gross:'80'}}],DEFAULT_PAPER_POLICY),/Inconsistent/);
+});
 test('opt-in admission policy checks the full parent quantity before a partial fill', () => {
   const policy={...DEFAULT_PAPER_POLICY};
   assert.equal(run([reserve],policy).reserved,'200.1');
