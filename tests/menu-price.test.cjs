@@ -15,6 +15,12 @@ test('quote direction ignores duplicate reads and resets across stale gaps, dele
  assert.equal(read(p(200,30000)),0);h.clear();assert.equal(read(p(210,31000)),0);
  assert.equal(read(p(211,undefined),50000),0);h.observe([],51000,15000);assert.equal(read(p(212,52000)),0);
 });
+test('negative timestamps zero direction and clear baseline; exact-age and future-tolerance edges still compare',()=>{
+ const h=new MenuPriceHistory(),read=(x,now=x.fetchedAt)=>h.observe([x],now,15000).get('binance:BTCUSDT');
+ assert.equal(read(p(100)),0);assert.equal(read(p(101,2000)),1);
+ assert.equal(read(p(99,-5000),1000),0);assert.equal(read(p(150,2000),2000),0);assert.equal(read(p(151,3000),3000),1);
+ h.clear();assert.equal(read(p(200,10000),10000),0);assert.equal(read(p(201,25000),40000),1);assert.equal(read(p(202,40000),39000),1);
+});
 
 test('total menu PnL has only a sign and amount, includes non-visible positions and masks safely',()=>{
  const positions=[{unRealizedProfit:'20'},{unRealizedProfit:'-10'},{unRealizedProfit:'15.125'}];

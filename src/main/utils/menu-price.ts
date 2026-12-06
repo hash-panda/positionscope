@@ -9,7 +9,7 @@ export class MenuPriceHistory {
     const result = new Map<string, number>();
     for (const p of positions) {
       const key = `${p.exchange}:${p.symbol}`, price = Number(p.markPrice), at = p.fetchedAt;
-      if (!(price > 0) || !Number.isFinite(price) || !at || at > now + 1000 || now - at > maxAge) { this.quotes.delete(key); result.set(key, 0); continue; }
+      if (!(price > 0) || !Number.isFinite(price) || typeof at !== 'number' || !Number.isFinite(at) || at <= 0 || at > now + 1000 || now - at > maxAge) { this.quotes.delete(key); result.set(key, 0); continue; }
       const previous = this.quotes.get(key);
       const direction = previous && at >= previous.at && at - previous.at <= maxAge
         ? at === previous.at ? previous.direction : Math.sign(price - previous.price) : 0;
