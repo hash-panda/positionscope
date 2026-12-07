@@ -1,0 +1,152 @@
+{
+  "date": "2026-12-07",
+  "timezone": "Asia/Shanghai",
+  "period_start": "2026-11-30T02:35:00Z",
+  "observed_at": "2026-12-07T02:04:00Z",
+  "observation_note": "Point-in-time GitHub, Sites and HTTP observations. Release asset counts are cumulative requests, not unique people, installs, activations or revenue.",
+  "repository": {
+    "id": 1111575703,
+    "default_branch": "main",
+    "main_commit": "180a456ba670aea92251213935c7dcf7f83c82eb",
+    "stars": 0,
+    "forks": 0,
+    "watch": 0,
+    "subscribers": 0,
+    "open_issue_numbers": [3, 7, 23, 93, 120],
+    "open_pull_request_numbers": [123, 124, 125, 126, 127, 128]
+  },
+  "delivery": {
+    "merged_pull_requests_after_previous_observation": 4,
+    "merged_pull_request_numbers": [118, 119, 121, 122],
+    "product_code_pull_request_numbers": [119, 121, 122],
+    "documentation_pull_request_numbers": [118],
+    "main_node_tests": 264,
+    "main_python_tests": 25,
+    "successful_reference_run": {
+      "url": "https://github.com/hash-panda/positionscope/actions/runs/47461522469",
+      "scope": "pull_request_122_exact_head",
+      "conclusion": "success",
+      "checks_job": "success",
+      "storage_macos_job": "success",
+      "quality_job": "success"
+    },
+    "latest_main_quality_run": {
+      "url": "https://github.com/hash-panda/positionscope/actions/runs/47461795989",
+      "conclusion": "failure",
+      "checks_job": "success",
+      "storage_macos_job": "failure",
+      "quality_job": "failure",
+      "reason": "Public update transport verification failed; tracked by issue 120."
+    },
+    "latest_signed_workflow": {
+      "url": "https://github.com/hash-panda/positionscope/actions/runs/47461795980",
+      "conclusion": "success",
+      "sign_job": "skipped",
+      "publish_job": "skipped",
+      "reason": "Version remained 0.2.10 and no new binary release was made."
+    },
+    "latest_release": {
+      "tag": "v0.2.10",
+      "published_at": "2026-11-09T01:57:12Z",
+      "source_commit": "f1319518832bd00f667f86deacbcf7d41548f6c3",
+      "assets": [
+        {"name": "PositionScope-0.2.10-arm64-verification.json", "requests": 62},
+        {"name": "PositionScope-0.2.10-arm64.dmg", "requests": 9},
+        {"name": "PositionScope-0.2.10-arm64.zip", "requests": 61},
+        {"name": "PositionScope-0.2.10-x64-verification.json", "requests": 2},
+        {"name": "PositionScope-0.2.10-x64.dmg", "requests": 3},
+        {"name": "PositionScope-0.2.10-x64.zip", "requests": 2},
+        {"name": "SHA256SUMS.txt", "requests": 4}
+      ],
+      "dmg_requests": 12,
+      "zip_requests": 63,
+      "verification_requests": 64,
+      "checksum_requests": 4,
+      "total_asset_requests": 143,
+      "delta_since_2026_11_30": {
+        "dmg_requests": 5,
+        "zip_requests": 10,
+        "verification_requests": 11,
+        "checksum_requests": 1,
+        "total_asset_requests": 27
+      },
+      "signed": true,
+      "notarized": true,
+      "stapled": true,
+      "gatekeeper_verified": true,
+      "release_run": "https://github.com/hash-panda/positionscope/actions/runs/42546703521"
+    },
+    "unreleased_main_changes": true
+  },
+  "site": {
+    "project_version": 22,
+    "source_commit": "2e66de89447043a9d3f4b0eca402a51daf9e984c",
+    "status": "active",
+    "audience": "public",
+    "url": "https://positionscope.funagent.app",
+    "updated_at": "2026-11-09T02:03:36Z",
+    "custom_domain_status": "active",
+    "provider_status": "active",
+    "ssl_status": "active",
+    "http_observation": {
+      "observed_at": "2026-12-07T02:06:48Z",
+      "verified": false,
+      "http_200_paths": ["/robots.txt", "/sitemap.xml", "/release.json"],
+      "transport_unverified_paths": ["/", "/download/", "/guides/portfolio-risk/"],
+      "download_version": "0.2.10"
+    },
+    "deployed_this_period": false,
+    "limitation": "Control-plane and point-in-time HTTP results do not prove global uptime, HTML route availability, crawling, indexing or conversion. Transport-unverified is not an outage claim."
+  },
+  "growth": {
+    "search_console": null,
+    "bing_webmaster": null,
+    "visits": null,
+    "confirmed_activation": null,
+    "w1_retention": null,
+    "paid_users": null,
+    "revenue": null,
+    "refunds": null,
+    "channel_cost": null,
+    "total_cost": null,
+    "support_hours": null
+  },
+  "november_monthly": {
+    "acquisition": null,
+    "confirmed_activation": null,
+    "w1_retention": null,
+    "paid_users": null,
+    "revenue": null,
+    "refunds": null,
+    "channel_cost": null,
+    "total_cost": null,
+    "support_hours": null,
+    "decision": "Continue bounded reliability and simulation research; defer paid acquisition, payment integration, external community expansion and new paid model/data spend until activation, retention, total cost and continuous forward evidence exist."
+  },
+  "feedback": {
+    "external_testers": null,
+    "external_feedback_count": null,
+    "maintainer_input": "Continue making autonomous research, paper execution, settlement and review falsifiable. This is product direction, not external demand, retention or willingness-to-pay evidence."
+  },
+  "profitability_evidence": {
+    "continuous_forward_days": null,
+    "independent_decision_samples": null,
+    "net_pnl_after_estimated_costs": null,
+    "max_drawdown": null,
+    "cash_benchmark_delta": null,
+    "simple_rule_benchmark_delta": null,
+    "conclusion": "No evidence this period establishes a repeatable profitable edge."
+  },
+  "decisions": {
+    "positioning": "Keep Binance USD-M public read-only evidence, traceable AI research and local paper validation; do not claim autonomous real trading or stable profit.",
+    "pricing": "Keep open-source core; listed price points remain interview hypotheses only.",
+    "channels": "Keep website and GitHub only until Search Console/Bing reports and one explicitly authorized brand channel are available.",
+    "investment": "Continue bounded reliability research; do not add paid acquisition, payment, model or data spend without activation, retention, cost and forward evidence."
+  },
+  "boundaries": [
+    "No user device, real account, real holding, API key, model response, model billing or installation data was read.",
+    "The current public binary is v0.2.10; later main changes are not signed release artifacts.",
+    "Synthetic macOS checks and signed release automation do not verify the Keychain prompt, native UI or autostart on the user's Mac.",
+    "Paper and research outcomes do not prove real trading profitability."
+  ]
+}
