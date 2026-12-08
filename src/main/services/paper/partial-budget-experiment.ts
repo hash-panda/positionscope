@@ -4,17 +4,17 @@ import { validatePolicy } from './engine';
 
 interface BudgetView { equity: string | null; gross: string | null }
 export type BudgetEvent =
-  | { kind: 'reserve'; id: string; orderId: string; quantity: string; cap: string; feeRate: string; view: BudgetView }
-  | { kind: 'fill'; id: string; orderId: string; quantity: string; price: string; view: BudgetView }
+  | { kind: 'reserve'; id: string; orderId: string; quantity: string; cap: string; feeRate: string; view: BudgetView; direction?: 'long' | 'short' }
+  | { kind: 'fill'; id: string; orderId: string; quantity: string; price: string; view: BudgetView; postView?: BudgetView; positionMark?: string }
   | { kind: 'cancel'; id: string; orderId: string };
 
 /** Isolated opening-budget arithmetic only. No production admission, quotes, ledger or network.
  * Views must be independently verified by the future caller; this module cannot attest freshness.
- * Policy/step/slot checks, expiry, watermarks, exits and durable atomic batches remain separate gates.
+ * Policy arithmetic is opt-in; step/slot checks, expiry, watermarks, exits and durable batches remain separate gates.
  */
 export function replayOpeningBudget(events: readonly BudgetEvent[], admissionPolicy?: PaperPolicy) {
   // One policy for this isolated replay. The caller must retain it alongside the event journal.
-  // This is admission only: later fills still require a separate fixed-stop/current-equity gate.
+  // Verified valuation/time evidence and durable execution remain the future caller's responsibility.
   if (admissionPolicy !== undefined) validatePolicy(admissionPolicy);
   const policy: PaperPolicy | null = admissionPolicy === undefined ? null : {
     version: admissionPolicy.version, allocationBps: admissionPolicy.allocationBps, riskBps: admissionPolicy.riskBps,
@@ -24,7 +24,8 @@ export function replayOpeningBudget(events: readonly BudgetEvent[], admissionPol
   };
   if (policy) validatePolicy(policy);
   const orders: { id: string; quantity: string; remaining: string; cap: string; feeRate: string;
-    status: 'pending' | 'partial' | 'filled' | 'cancelled'; notional: string; fees: string }[] = [];
+    status: 'pending' | 'partial' | 'filled' | 'cancelled'; notional: string; fees: string;
+    direction: 'long' | 'short' | null; admissionEquity: string | null; stop: string | null; entryCostNumerator: string }[] = [];
   const seen = new Map<string, string>();
   const positive = (v: string) => { const n = d(v); if (n <= 0n) throw new Error('Invalid budget amount'); return n; };
   const identifier = (v: string) => { if (!/^[a-zA-Z0-9_-]{1,80}$/.test(v)) throw new Error('Invalid budget ID'); return v; };
@@ -51,8 +52,10 @@ export function replayOpeningBudget(events: readonly BudgetEvent[], admissionPol
       const view = [event.view.equity === null ? null : f(d(event.view.equity)),
         event.view.gross === null ? null : f(d(event.view.gross))];
       signature = event.kind === 'reserve'
-        ? JSON.stringify([event.kind, event.orderId, f(d(event.quantity)), f(d(event.cap)), f(d(event.feeRate)), view])
-        : JSON.stringify([event.kind, event.orderId, f(d(event.quantity)), f(d(event.price)), view]);
+        ? JSON.stringify([event.kind, event.orderId, f(d(event.quantity)), f(d(event.cap)), f(d(event.feeRate)), view, event.direction ?? null])
+        : JSON.stringify([event.kind, event.orderId, f(d(event.quantity)), f(d(event.price)), view,
+          event.postView ? [event.postView.equity === null ? null : f(d(event.postView.equity)), event.postView.gross === null ? null : f(d(event.postView.gross))] : null,
+          event.positionMark === undefined ? null : f(d(event.positionMark))]);
     }
     if (seen.has(event.id)) {
       if (seen.get(event.id) !== signature) throw new Error('Conflicting budget event');
@@ -64,6 +67,7 @@ export function replayOpeningBudget(events: readonly BudgetEvent[], admissionPol
       const q = positive(event.quantity), cap = positive(event.cap), rate = d(event.feeRate);
       if (rate < 0n || rate > SCALE) throw new Error('Invalid budget fee rate');
       if (policy) {
+        if (event.direction !== 'long' && event.direction !== 'short') throw new Error('Unknown opening direction');
         if (rate * 10000n !== BigInt(policy.feeBps) * SCALE) throw new Error('Admission fee policy mismatch');
         if (event.view.equity === null) throw new Error('Unknown admission equity');
         const equity = d(event.view.equity), notional = ceilPositive(q * cap, SCALE);
@@ -77,7 +81,8 @@ export function replayOpeningBudget(events: readonly BudgetEvent[], admissionPol
       const amount = reserve(q, cap, rate), a = available(event.view);
       if (amount > a) throw new Error('Insufficient opening budget');
       orders.push({ id: event.orderId, quantity: f(q), remaining: f(q), cap: f(cap), feeRate: f(rate),
-        status: 'pending', notional: '0', fees: '0' });
+        status: 'pending', notional: '0', fees: '0', direction: policy ? event.direction! : null,
+        admissionEquity: policy ? f(d(event.view.equity)) : null, stop: null, entryCostNumerator: '0' });
       lastAvailable = f(a - amount);
     } else {
       if (!order || order.status === 'filled' || order.status === 'cancelled') throw new Error('Terminal or missing budget order');
@@ -96,11 +101,47 @@ export function replayOpeningBudget(events: readonly BudgetEvent[], admissionPol
         const a = available(event.view);
         // Check before mutation: a rejected fill consumes no reserve, fee or quantity.
         if (notional + fee > before - after || a < 0n) throw new Error('Unsafe budget release');
+        const costNumerator = BigInt(order.entryCostNumerator) + q * price;
+        let stop = order.stop === null ? null : d(order.stop);
+        let postAvailable: bigint | null = null;
+        if (policy) {
+          if (!event.postView || event.postView.equity === null || event.postView.gross === null || event.positionMark === undefined) {
+            throw new Error('Unknown post-fill valuation');
+          }
+          const postEquity = d(event.postView.equity), postGross = d(event.postView.gross), mark = positive(event.positionMark);
+          const currentEquity = d(event.view.equity), frozenEquity = d(order.admissionEquity);
+          const budgetEquity = [postEquity, currentEquity, frozenEquity].reduce((a, b) => a < b ? a : b);
+          if (budgetEquity <= 0n || postGross < 0n) throw new Error('Invalid post-fill valuation');
+          const quantity = d(order.quantity) - remainder;
+          const positionNotional = ceilPositive(quantity * mark, SCALE);
+          const preGross = d(event.view.gross), oldQuantity = quantity - q;
+          const oldNotional = ceilPositive(oldQuantity * mark, SCALE);
+          const deltaRaw = order.direction === 'long' ? q * (mark - price) : q * (price - mark);
+          const newPnl = deltaRaw >= 0n ? deltaRaw / SCALE : -ceilPositive(-deltaRaw, SCALE);
+          if (preGross < oldNotional || postGross !== preGross - oldNotional + positionNotional ||
+              postEquity !== currentEquity + newPnl - fee) throw new Error('Inconsistent post-fill valuation');
+          postAvailable = postEquity - postGross - (totalReserve() - before + after);
+          if (postGross < positionNotional || postAvailable < 0n || positionNotional * 10000n > budgetEquity * BigInt(policy.allocationBps)) {
+            throw new Error('Post-fill exposure exceeded');
+          }
+          if (stop === null) stop = order.direction === 'long'
+            ? price * BigInt(10000 - policy.stopBps) / 10000n
+            : ceilPositive(price * BigInt(10000 + policy.stopBps), 10000n);
+          if (stop <= 0n || (order.direction === 'long' ? mark <= stop : mark >= stop)) throw new Error('Fixed stop already reached');
+          const rawLoss = order.direction === 'long' ? costNumerator - quantity * stop : quantity * stop - costNumerator;
+          const priceLoss = rawLoss > 0n ? ceilPositive(rawLoss, SCALE) : 0n;
+          const exitNotional = ceilPositive(quantity * stop, SCALE);
+          // Entry slippage is in fill prices already. Paid entry fees plus a conservative exit fee/slippage provision.
+          const loss = priceLoss + d(order.fees) + fee + ceilPositive(exitNotional * BigInt(policy.feeBps + policy.slippageBps), 10000n);
+          if (loss * 10000n > budgetEquity * BigInt(policy.riskBps)) throw new Error('Fixed-stop risk exceeded');
+        }
         order.remaining = f(remainder);
         order.status = remainder === 0n ? 'filled' : 'partial';
         order.notional = f(d(order.notional) + notional);
         order.fees = f(d(order.fees) + fee);
-        lastAvailable = f(a + before - after - notional - fee);
+        order.entryCostNumerator = costNumerator.toString();
+        order.stop = stop === null ? null : f(stop);
+        lastAvailable = f(postAvailable === null ? a + before - after - notional - fee : postAvailable);
       }
     }
     seen.set(event.id, signature);
