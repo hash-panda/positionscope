@@ -1,6 +1,6 @@
 const test = require('node:test'), assert = require('node:assert/strict');
 const { replayOpeningBudget: run } = require('../dist/main/services/paper/partial-budget-experiment');
-const reserve = {kind:'reserve',id:'admit',orderId:'one',quantity:'2',cap:'100',feeRate:'0.0005',view:{equity:'1000',gross:'0'},direction:'long'};
+const reserve = {kind:'reserve',id:'admit',orderId:'one',quantity:'2',cap:'100',feeRate:'0.0005',view:{equity:'1000',gross:'0'},direction:'long',symbol:'BTCUSDT'};
 const fill = {kind:'fill',id:'fill',orderId:'one',quantity:'0.8',price:'99',view:{equity:'1000',gross:'0'},postView:{equity:'999.9604',gross:'79.2'},positionMark:'99'};
 const cancel = {kind:'cancel',id:'cancel',orderId:'one'};
 const { DEFAULT_PAPER_POLICY } = require('../dist/main/types/paper');
@@ -69,7 +69,35 @@ test('policy provenance is copied, JSON replay is stable, and admission does not
   policy.feeBps=10; assert.equal(result.admissionPolicy.feeBps,5);
   assert.equal(run([reserve],{...DEFAULT_PAPER_POLICY,unrecognized:'discard'}).admissionPolicy.unrecognized,undefined);
   const repeated=Array.from({length:5},(_,i)=>({...reserve,id:'event'+i,orderId:'order'+i}));
-  assert.throws(()=>run(repeated,DEFAULT_PAPER_POLICY),/Insufficient opening budget/);
+  assert.throws(()=>run(repeated),/Insufficient opening budget/);
+});
+test('policy counts pending orders and rejects a fourth slot even with enough cash', () => {
+  const orders=['BTCUSDT','ETHUSDT','SOLUSDT','BNBUSDT'].map((symbol,i)=>({...reserve,id:'admit'+i,orderId:'order'+i,symbol,quantity:'0.1'}));
+  assert.equal(run(orders.slice(0,3),DEFAULT_PAPER_POLICY).orders.length,3);
+  assert.throws(()=>run(orders,DEFAULT_PAPER_POLICY),/slots exceeded/);
+  assert.throws(()=>run(orders.slice(0,2),{...DEFAULT_PAPER_POLICY,maxPositions:1}),/slots exceeded/);
+  assert.equal(run(orders).orders.length,4,'legacy replay is explicitly unchecked');
+});
+test('only an entirely unfilled cancellation releases its symbol and position slot', () => {
+  const other={...reserve,id:'other',orderId:'other',symbol:'ETHUSDT',quantity:'0.1'};
+  const same={...other,symbol:'BTCUSDT',direction:'short'};
+  const policy={...DEFAULT_PAPER_POLICY,maxPositions:1};
+  assert.equal(run([reserve,cancel,same],policy).orders.length,2);
+  assert.throws(()=>run([reserve,fill,cancel,other],policy),/slots exceeded/);
+  assert.throws(()=>run([reserve,fill,cancel,same],DEFAULT_PAPER_POLICY),/symbol already occupied/);
+  const full={...fill,quantity:'2',postView:{equity:'999.901',gross:'198'}};
+  assert.throws(()=>run([reserve,full,other],policy),/slots exceeded/);
+  assert.throws(()=>run([reserve,same],DEFAULT_PAPER_POLICY),/symbol already occupied/);
+});
+test('symbol identity is validated, frozen and participates in semantic retries', () => {
+  for(const symbol of [undefined,'BTC','btcusdt','BTCUSDT ','BTCUSDT\n']) assert.throws(()=>run([{...reserve,symbol}],DEFAULT_PAPER_POLICY),/symbol/);
+  const events=[reserve,{...reserve,quantity:'2.0'}], before=JSON.stringify(events);
+  assert.deepEqual(run(events,DEFAULT_PAPER_POLICY),run([reserve],DEFAULT_PAPER_POLICY));
+  assert.equal(JSON.stringify(events),before);
+  assert.equal(run(events,DEFAULT_PAPER_POLICY).orders[0].symbol,'BTCUSDT');
+  assert.deepEqual(run(JSON.parse(before),DEFAULT_PAPER_POLICY),run(events,DEFAULT_PAPER_POLICY));
+  assert.throws(()=>run([reserve,{...reserve,symbol:'ETHUSDT'}],DEFAULT_PAPER_POLICY),/Conflicting/);
+  assert.equal(run([{...reserve,symbol:'币安人生USDT'}],DEFAULT_PAPER_POLICY).orders[0].symbol,'币安人生USDT');
 });
 test('protocol opening vector reserves full quantity, charges actual fill and cancels only remainder', () => {
   assert.equal(run([reserve]).reserved,'200.1');
