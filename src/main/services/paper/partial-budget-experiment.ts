@@ -4,9 +4,11 @@ import { validatePolicy } from './engine';
 import { isBinanceUsdtPerpetualSymbol } from '../../utils/binance-symbol';
 
 interface BudgetView { equity: string | null; gross: string | null }
+// Contract version, not an attestation of market provenance. Future callers must verify the executor input.
+interface ExecutionAmounts { version: 'visible-notional-v1'; notional: string; fee: string }
 export type BudgetEvent =
   | { kind: 'reserve'; id: string; orderId: string; quantity: string; cap: string; feeRate: string; view: BudgetView; direction?: 'long' | 'short'; symbol?: string }
-  | { kind: 'fill'; id: string; orderId: string; quantity: string; price: string; view: BudgetView; postView?: BudgetView; positionMark?: string }
+  | { kind: 'fill'; id: string; orderId: string; quantity: string; price: string; view: BudgetView; postView?: BudgetView; positionMark?: string; execution?: ExecutionAmounts }
   | { kind: 'cancel'; id: string; orderId: string };
 
 /** Isolated opening-budget arithmetic only. No production admission, quotes, ledger or network.
@@ -30,6 +32,13 @@ export function replayOpeningBudget(events: readonly BudgetEvent[], admissionPol
     direction: 'long' | 'short' | null; symbol: string | null; admissionEquity: string | null; stop: string | null; entryCostNumerator: string }[] = [];
   const seen = new Map<string, string>();
   const positive = (v: string) => { const n = d(v); if (n <= 0n) throw new Error('Invalid budget amount'); return n; };
+  const executionSignature = (value: ExecutionAmounts | undefined) => {
+    if (value === undefined) return null;
+    if (!value || value.version !== 'visible-notional-v1') throw new Error('Unknown execution amount version');
+    const notional = positive(value.notional), fee = d(value.fee);
+    if (fee < 0n) throw new Error('Invalid execution fee');
+    return [value.version, f(notional), f(fee)];
+  };
   const identifier = (v: string) => { if (!/^[a-zA-Z0-9_-]{1,80}$/.test(v)) throw new Error('Invalid budget ID'); return v; };
   const reserve = (q: bigint, cap: bigint, rate: bigint) => {
     const n = ceilPositive(q * cap, SCALE);
@@ -57,7 +66,7 @@ export function replayOpeningBudget(events: readonly BudgetEvent[], admissionPol
         ? JSON.stringify([event.kind, event.orderId, f(d(event.quantity)), f(d(event.cap)), f(d(event.feeRate)), view, event.direction ?? null, event.symbol ?? null])
         : JSON.stringify([event.kind, event.orderId, f(d(event.quantity)), f(d(event.price)), view,
           event.postView ? [event.postView.equity === null ? null : f(d(event.postView.equity)), event.postView.gross === null ? null : f(d(event.postView.gross))] : null,
-          event.positionMark === undefined ? null : f(d(event.positionMark))]);
+          event.positionMark === undefined ? null : f(d(event.positionMark)), executionSignature(event.execution)]);
     }
     if (seen.has(event.id)) {
       if (seen.get(event.id) !== signature) throw new Error('Conflicting budget event');
@@ -104,12 +113,18 @@ export function replayOpeningBudget(events: readonly BudgetEvent[], admissionPol
         if (q > d(order.remaining) || price > d(order.cap)) throw new Error('Fill exceeds frozen budget');
         const remainder = d(order.remaining) - q;
         const after = reserve(remainder, d(order.cap), d(order.feeRate));
-        const notional = ceilPositive(q * price, SCALE);
+        const notional = event.execution === undefined ? ceilPositive(q * price, SCALE) : d(event.execution.notional);
         const fee = ceilPositive(notional * d(order.feeRate), SCALE);
+        if (event.execution !== undefined && (notional * SCALE / q !== price ||
+            d(event.execution.fee) !== fee || notional * SCALE > q * d(order.cap))) {
+          throw new Error('Inconsistent execution amounts');
+        }
+        // Preserve legacy price-product semantics when no explicit amount contract was supplied.
+        const executionCost = event.execution === undefined ? q * price : notional * SCALE;
         const a = available(event.view);
         // Check before mutation: a rejected fill consumes no reserve, fee or quantity.
         if (notional + fee > before - after || a < 0n) throw new Error('Unsafe budget release');
-        const costNumerator = BigInt(order.entryCostNumerator) + q * price;
+        const costNumerator = BigInt(order.entryCostNumerator) + executionCost;
         let stop = order.stop === null ? null : d(order.stop);
         let postAvailable: bigint | null = null;
         if (policy) {
@@ -124,7 +139,7 @@ export function replayOpeningBudget(events: readonly BudgetEvent[], admissionPol
           const positionNotional = ceilPositive(quantity * mark, SCALE);
           const preGross = d(event.view.gross), oldQuantity = quantity - q;
           const oldNotional = ceilPositive(oldQuantity * mark, SCALE);
-          const deltaRaw = order.direction === 'long' ? q * (mark - price) : q * (price - mark);
+          const deltaRaw = order.direction === 'long' ? q * mark - executionCost : executionCost - q * mark;
           const newPnl = deltaRaw >= 0n ? deltaRaw / SCALE : -ceilPositive(-deltaRaw, SCALE);
           if (preGross < oldNotional || postGross !== preGross - oldNotional + positionNotional ||
               postEquity !== currentEquity + newPnl - fee) throw new Error('Inconsistent post-fill valuation');
@@ -133,8 +148,8 @@ export function replayOpeningBudget(events: readonly BudgetEvent[], admissionPol
             throw new Error('Post-fill exposure exceeded');
           }
           if (stop === null) stop = order.direction === 'long'
-            ? price * BigInt(10000 - policy.stopBps) / 10000n
-            : ceilPositive(price * BigInt(10000 + policy.stopBps), 10000n);
+            ? executionCost * BigInt(10000 - policy.stopBps) / (q * 10000n)
+            : ceilPositive(executionCost * BigInt(10000 + policy.stopBps), q * 10000n);
           if (stop <= 0n || (order.direction === 'long' ? mark <= stop : mark >= stop)) throw new Error('Fixed stop already reached');
           const rawLoss = order.direction === 'long' ? costNumerator - quantity * stop : quantity * stop - costNumerator;
           const priceLoss = rawLoss > 0n ? ceilPositive(rawLoss, SCALE) : 0n;

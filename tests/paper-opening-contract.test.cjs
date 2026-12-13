@@ -2,6 +2,8 @@ const test = require('node:test'), assert = require('node:assert/strict');
 const { replayPartialOrders: match } = require('../dist/main/services/paper/partial-order-experiment');
 const { replayOpeningBudget: budget } = require('../dist/main/services/paper/partial-budget-experiment');
 const policy = {feeBps:5, slippageBps:2};
+const { DEFAULT_PAPER_POLICY } = require('../dist/main/types/paper');
+const { decimal:d, format:f, SCALE } = require('../dist/main/services/paper/decimal');
 const order = {id:'parent',quantity:'2',at:1000,expiresAt:10000};
 const reserve = {kind:'reserve',id:'reserve',orderId:'parent',quantity:'2',cap:'101',feeRate:'0.0005',view:{equity:'1000',gross:'0'}};
 function quote(id,at,sequence,quantity,price='100') {
@@ -12,6 +14,10 @@ function quote(id,at,sequence,quantity,price='100') {
 function assertReconciled(matched, replayed) {
   assert.equal(replayed.notional,matched.notional,'execution notional must survive the bridge exactly');
   assert.equal(replayed.fees,matched.fees,'execution fees must survive the bridge exactly');
+}
+function exactFill(fill,id='fill') {
+  return {kind:'fill',id,orderId:'parent',quantity:fill.quantity,price:fill.price,view:{equity:'1000',gross:'0'},
+    execution:{version:'visible-notional-v1',notional:fill.notional,fee:fill.fee}};
 }
 test('opening modules reconcile a partial fill and cancellation without refunding execution costs', () => {
   for (const buy of [true,false]) {
@@ -52,5 +58,50 @@ test('truncated weighted price cannot substitute for exact executed notional at 
     assert.equal(replayed.orders[0].notional,buy?'300.060000000003':'299.94');
     assert.throws(()=>assertReconciled(matched,replayed.orders[0]),/execution notional/,
       'known lossy bridge must be rejected; do not relax precision or call this production integration');
+    const commands=[{...reserve,quantity:'3'},exactFill(fill)];
+    const exact=budget(commands);
+    assertReconciled(matched,exact.orders[0]);
+    assert.equal(exact.orders[0].entryCostNumerator,(d(fill.notional)*SCALE).toString());
+    assert.deepEqual(budget(JSON.parse(JSON.stringify([...commands,commands[1]]))),exact);
+  }
+});
+test('exact execution amounts reject unknown versions, inconsistent prices, fees, caps and event retries', () => {
+  const fill=match('BTCUSDT',true,[order],[quote('one',2000,'42','0.8')],policy)[0].fills[0];
+  const command=exactFill(fill), before=JSON.stringify(command);
+  for(const execution of [null,{...command.execution,version:'future'},
+    {...command.execution,notional:'0'},{...command.execution,fee:'-1'},
+    {...command.execution,notional:'80'},{...command.execution,fee:'0'}]) {
+    assert.throws(()=>budget([reserve,{...command,execution}]));
+  }
+  assert.throws(()=>budget([reserve,command,{...command,execution:{...command.execution,notional:'80'}}]),/Conflicting/);
+  const cap={...reserve,quantity:'3',cap:'100'};
+  assert.throws(()=>budget([cap,{...command,quantity:'3',price:'100',execution:{version:'visible-notional-v1',notional:'300.000000000001',fee:'0.150000000001'}}]),/Inconsistent/);
+  assert.deepEqual(budget([reserve,command,{...command,execution:{...command.execution,fee:command.execution.fee+'0'}}]),budget([reserve,command]));
+  assert.equal(JSON.stringify(command),before);
+});
+test('exact policy fills conserve post-fee equity and cumulative cost through two books for both directions', () => {
+  const parent={...order,quantity:'3'}, admission={...reserve,quantity:'3',symbol:'BTCUSDT'};
+  const frozen={...DEFAULT_PAPER_POLICY,allocationBps:2500};
+  for(const buy of [true,false]) {
+    const one=quote('one',2000,'42','1.5','100.000000000001'),two=quote('two',3000,'43','1.5','100.000000000001');
+    if(!buy) for(const event of [one,two]) { event.book.bids=[['100.000000000001','1.5']]; event.book.asks=[['101','1.5']]; }
+    const matched=match('BTCUSDT',buy,[parent],[one,two],policy)[0];
+    const commands=[{...admission,direction:buy?'long':'short',view:{equity:'2000',gross:'0'}}];
+    let equity=d('2000'),gross=0n;
+    for(const fill of matched.fills) {
+      const command=exactFill(fill,fill.quoteId),q=d(fill.quantity),n=d(fill.notional);
+      command.view={equity:f(equity),gross:f(gross)};
+      equity+=(buy? q*d('100')/SCALE-n : n-q*d('100')/SCALE)-d(fill.fee);
+      gross+=q*d('100')/SCALE;
+      command.positionMark='100';command.postView={equity:f(equity),gross:f(gross)};
+      commands.push(command);
+    }
+    const result=budget(commands,frozen);
+    assertReconciled(matched,result.orders[0]);
+    assert.equal(result.orders[0].entryCostNumerator,(d(matched.notional)*SCALE).toString());
+    assert.equal(result.availableAfterLastEvent,f(equity-gross));
+    assert.deepEqual(budget(JSON.parse(JSON.stringify(commands)),frozen),result);
+    const bad=JSON.parse(JSON.stringify(commands));bad[1].postView.equity=f(d(bad[1].postView.equity)+1n);
+    assert.throws(()=>budget(bad,frozen),/Inconsistent post-fill valuation/);
   }
 });
