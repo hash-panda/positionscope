@@ -1,0 +1,63 @@
+{
+  "date": "2026-12-14",
+  "timezone": "Asia/Shanghai",
+  "observed_at": "2026-12-14T01:11:12Z",
+  "repository": {
+    "id": 1111575703,
+    "default_branch": "main",
+    "baseline_commit": "de54eac39a3bd431848cde146693d4615b4a9f76",
+    "stars": 0,
+    "forks": 0,
+    "watch_subscribers": 0,
+    "public_releases": 26,
+    "all_release_asset_requests": 647
+  },
+  "latest_release": {
+    "tag": "v0.2.10",
+    "assets": [
+      {"name": "PositionScope-0.2.10-arm64-verification.json", "requests": 71},
+      {"name": "PositionScope-0.2.10-arm64.dmg", "requests": 9},
+      {"name": "PositionScope-0.2.10-arm64.zip", "requests": 70},
+      {"name": "PositionScope-0.2.10-x64-verification.json", "requests": 2},
+      {"name": "PositionScope-0.2.10-x64.dmg", "requests": 3},
+      {"name": "PositionScope-0.2.10-x64.zip", "requests": 2},
+      {"name": "SHA256SUMS.txt", "requests": 4}
+    ],
+    "total_asset_requests": 161,
+    "count_note": "Cumulative asset requests including automation, not unique people, installs or activations."
+  },
+  "site": {
+    "status": "active",
+    "version": 22,
+    "updated_at": "2026-11-09T02:03:36.470617Z",
+    "http_observed_at": "2026-12-14T01:10:31.406Z",
+    "metadata": "robots/sitemap/release.json 200 and matched",
+    "html": "home/download/risk-guide transport-unverified; not an origin outage finding",
+    "search_indexing": null
+  },
+  "business": {
+    "visits": null,
+    "confirmed_activations": null,
+    "w1_retention": null,
+    "paying_customers": null,
+    "revenue": null,
+    "channel_cost": null,
+    "support_hours": null,
+    "independent_feedback": null
+  },
+  "forward_evaluation": {
+    "continuous_environment": null,
+    "observation_days": null,
+    "independent_samples": null,
+    "net_pnl_after_all_costs": null,
+    "max_drawdown": null,
+    "benchmark_difference": null,
+    "note": "Synthetic regressions are not market performance samples."
+  },
+  "sources": [
+    "https://api.github.com/repos/hash-panda/positionscope",
+    "https://api.github.com/repos/hash-panda/positionscope/releases?per_page=100",
+    "https://github.com/hash-panda/positionscope/actions/runs/49051127656",
+    "https://github.com/hash-panda/positionscope/releases/tag/v0.2.10"
+  ]
+}
