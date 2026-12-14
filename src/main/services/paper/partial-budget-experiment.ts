@@ -6,8 +6,9 @@ import { isBinanceUsdtPerpetualSymbol } from '../../utils/binance-symbol';
 interface BudgetView { equity: string | null; gross: string | null }
 // Contract version, not an attestation of market provenance. Future callers must verify the executor input.
 interface ExecutionAmounts { version: 'visible-notional-v1'; notional: string; fee: string }
+type AmountVersion = 'visible-notional-v1' | 'legacy-price-v1';
 export type BudgetEvent =
-  | { kind: 'reserve'; id: string; orderId: string; quantity: string; cap: string; feeRate: string; view: BudgetView; direction?: 'long' | 'short'; symbol?: string }
+  | { kind: 'reserve'; id: string; orderId: string; quantity: string; cap: string; feeRate: string; view: BudgetView; direction?: 'long' | 'short'; symbol?: string; amountVersion?: AmountVersion }
   | { kind: 'fill'; id: string; orderId: string; quantity: string; price: string; view: BudgetView; postView?: BudgetView; positionMark?: string; execution?: ExecutionAmounts }
   | { kind: 'cancel'; id: string; orderId: string };
 
@@ -29,7 +30,7 @@ export function replayOpeningBudget(events: readonly BudgetEvent[], admissionPol
   if (policy) validatePolicy(policy);
   const orders: { id: string; quantity: string; remaining: string; cap: string; feeRate: string;
     status: 'pending' | 'partial' | 'filled' | 'cancelled'; notional: string; fees: string;
-    direction: 'long' | 'short' | null; symbol: string | null; admissionEquity: string | null; stop: string | null; entryCostNumerator: string }[] = [];
+    direction: 'long' | 'short' | null; symbol: string | null; admissionEquity: string | null; stop: string | null; entryCostNumerator: string; amountVersion: AmountVersion | null }[] = [];
   const seen = new Map<string, string>();
   const positive = (v: string) => { const n = d(v); if (n <= 0n) throw new Error('Invalid budget amount'); return n; };
   const executionSignature = (value: ExecutionAmounts | undefined) => {
@@ -60,10 +61,14 @@ export function replayOpeningBudget(events: readonly BudgetEvent[], admissionPol
     let signature: string;
     if (event.kind === 'cancel') signature = JSON.stringify([event.kind, event.orderId]);
     else {
+      if (event.kind === 'reserve' && event.amountVersion !== undefined &&
+          event.amountVersion !== 'visible-notional-v1' && event.amountVersion !== 'legacy-price-v1') {
+        throw new Error('Unknown order amount version');
+      }
       const view = [event.view.equity === null ? null : f(d(event.view.equity)),
         event.view.gross === null ? null : f(d(event.view.gross))];
       signature = event.kind === 'reserve'
-        ? JSON.stringify([event.kind, event.orderId, f(d(event.quantity)), f(d(event.cap)), f(d(event.feeRate)), view, event.direction ?? null, event.symbol ?? null])
+        ? JSON.stringify([event.kind, event.orderId, f(d(event.quantity)), f(d(event.cap)), f(d(event.feeRate)), view, event.direction ?? null, event.symbol ?? null, event.amountVersion ?? null])
         : JSON.stringify([event.kind, event.orderId, f(d(event.quantity)), f(d(event.price)), view,
           event.postView ? [event.postView.equity === null ? null : f(d(event.postView.equity)), event.postView.gross === null ? null : f(d(event.postView.gross))] : null,
           event.positionMark === undefined ? null : f(d(event.positionMark)), executionSignature(event.execution)]);
@@ -99,7 +104,7 @@ export function replayOpeningBudget(events: readonly BudgetEvent[], admissionPol
       if (amount > a) throw new Error('Insufficient opening budget');
       orders.push({ id: event.orderId, quantity: f(q), remaining: f(q), cap: f(cap), feeRate: f(rate),
         status: 'pending', notional: '0', fees: '0', direction: policy ? event.direction! : null, symbol: policy ? event.symbol! : null,
-        admissionEquity: policy ? f(d(event.view.equity)) : null, stop: null, entryCostNumerator: '0' });
+        admissionEquity: policy ? f(d(event.view.equity)) : null, stop: null, entryCostNumerator: '0', amountVersion: event.amountVersion ?? null });
       lastAvailable = f(a - amount);
     } else {
       if (!order || order.status === 'filled' || order.status === 'cancelled') throw new Error('Terminal or missing budget order');
@@ -109,6 +114,8 @@ export function replayOpeningBudget(events: readonly BudgetEvent[], admissionPol
         // No fresh view was supplied: do not carry a stale availability across cancellation.
         lastAvailable = null;
       } else {
+        const amountVersion: AmountVersion = event.execution === undefined ? 'legacy-price-v1' : 'visible-notional-v1';
+        if (order.amountVersion !== null && order.amountVersion !== amountVersion) throw new Error('Order amount version changed');
         const q = positive(event.quantity), price = positive(event.price);
         if (q > d(order.remaining) || price > d(order.cap)) throw new Error('Fill exceeds frozen budget');
         const remainder = d(order.remaining) - q;
@@ -163,6 +170,8 @@ export function replayOpeningBudget(events: readonly BudgetEvent[], admissionPol
         order.notional = f(d(order.notional) + notional);
         order.fees = f(d(order.fees) + fee);
         order.entryCostNumerator = costNumerator.toString();
+        // Undeclared historical experiments select on first accepted fill; subsequent fills cannot switch.
+        order.amountVersion = amountVersion;
         order.stop = stop === null ? null : f(stop);
         lastAvailable = f(postAvailable === null ? a + before - after - notional - fee : postAvailable);
       }

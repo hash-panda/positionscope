@@ -105,3 +105,33 @@ test('exact policy fills conserve post-fee equity and cumulative cost through tw
     assert.throws(()=>budget(bad,frozen),/Inconsistent post-fill valuation/);
   }
 });
+test('partial fills cannot silently downgrade exact amounts or upgrade legacy cost semantics', () => {
+  const fill=match('BTCUSDT',true,[order],[quote('one',2000,'42','0.8')],policy)[0].fills[0];
+  const exact=exactFill(fill), legacy={...exact,execution:undefined};
+  assert.equal(budget([reserve,exact]).orders[0].amountVersion,'visible-notional-v1');
+  assert.equal(budget([reserve,legacy]).orders[0].amountVersion,'legacy-price-v1');
+  assert.throws(()=>budget([reserve,exact,{...legacy,id:'second'}]),/amount version changed/);
+  assert.throws(()=>budget([reserve,legacy,{...exact,id:'second'}]),/amount version changed/);
+  assert.equal(budget([reserve,exact,{...exact,id:'second'}]).orders[0].remaining,'0.4');
+  const cancel={kind:'cancel',id:'cancel',orderId:'parent'};
+  const commands=[reserve,exact,cancel,exact];
+  assert.deepEqual(budget(JSON.parse(JSON.stringify(commands))),budget(commands));
+  assert.equal(budget(commands).orders[0].amountVersion,'visible-notional-v1');
+});
+test('admission can freeze exact amount mode before the first fill and retries cannot change it', () => {
+  const frozen={...reserve,amountVersion:'visible-notional-v1'};
+  const fill=match('BTCUSDT',true,[order],[quote('one',2000,'42','0.8')],policy)[0].fills[0], command=exactFill(fill);
+  const before=JSON.stringify({frozen,command});
+  assert.equal(budget([frozen]).orders[0].amountVersion,'visible-notional-v1');
+  assert.throws(()=>budget([frozen,{...command,execution:undefined}]),/amount version changed/);
+  assert.throws(()=>budget([{...reserve,amountVersion:'legacy-price-v1'},command]),/amount version changed/);
+  for(const amountVersion of [null,'future','']) {
+    assert.throws(()=>budget([{...reserve,amountVersion}]),/Unknown order amount version/);
+    assert.throws(()=>budget([reserve,{...reserve,amountVersion}]),/Unknown order amount version/);
+  }
+  assert.throws(()=>budget([frozen,{...frozen,amountVersion:'legacy-price-v1'}]),/Conflicting/);
+  const result=budget([frozen,command]);
+  assert.deepEqual(budget([frozen,command,command]),result);
+  assert.deepEqual(budget(JSON.parse(JSON.stringify([frozen,command]))),result);
+  assert.equal(JSON.stringify({frozen,command}),before);
+});
