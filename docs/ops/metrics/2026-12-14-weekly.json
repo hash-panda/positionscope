@@ -1,0 +1,143 @@
+{
+  "date": "2026-12-14",
+  "timezone": "Asia/Shanghai",
+  "period_start": "2026-12-07T02:06:48Z",
+  "observed_at": "2026-12-14T02:53:24Z",
+  "observation_note": "Point-in-time public GitHub, Sites and browser observations. Release asset counts are cumulative requests, not unique people, installs, activations or revenue.",
+  "repository": {
+    "id": 1111575703,
+    "default_branch": "main",
+    "main_commit": "bac0f5424af382d7daa4744c183b38336177d00a",
+    "stars": 0,
+    "forks": 0,
+    "watch_subscribers": 0,
+    "open_issue_numbers": [3, 7, 23, 93, 120],
+    "open_pull_request_numbers": [123, 124, 125, 127, 128],
+    "open_pull_requests_are_drafts": true
+  },
+  "delivery": {
+    "merged_pull_request_numbers": [129, 126, 130, 131, 132],
+    "product_code_pull_request_numbers": [126, 130, 131, 132],
+    "documentation_pull_request_numbers": [129],
+    "main_node_tests": 278,
+    "main_python_tests": 25,
+    "latest_main_quality_run": {
+      "url": "https://github.com/hash-panda/positionscope/actions/runs/49190633959",
+      "conclusion": "success",
+      "checks_job": "success",
+      "storage_macos_job": "success",
+      "quality_job": "success"
+    },
+    "latest_signed_workflow": {
+      "url": "https://github.com/hash-panda/positionscope/actions/runs/49190633947",
+      "conclusion": "success",
+      "quality_job": "success",
+      "sign_job": "skipped",
+      "publish_job": "skipped",
+      "reason": "Version remained 0.2.10; no new binary release was made."
+    },
+    "latest_release": {
+      "tag": "v0.2.10",
+      "published_at": "2026-11-09T01:57:12Z",
+      "source_commit": "f1319518832bd00f667f86deacbcf7d41548f6c3",
+      "assets": [
+        {"name": "PositionScope-0.2.10-arm64-verification.json", "requests": 73},
+        {"name": "PositionScope-0.2.10-arm64.dmg", "requests": 9},
+        {"name": "PositionScope-0.2.10-arm64.zip", "requests": 72},
+        {"name": "PositionScope-0.2.10-x64-verification.json", "requests": 2},
+        {"name": "PositionScope-0.2.10-x64.dmg", "requests": 3},
+        {"name": "PositionScope-0.2.10-x64.zip", "requests": 2},
+        {"name": "SHA256SUMS.txt", "requests": 4}
+      ],
+      "dmg_requests": 12,
+      "zip_requests": 74,
+      "verification_requests": 75,
+      "checksum_requests": 4,
+      "total_asset_requests": 165,
+      "delta_since_2026_12_07": {
+        "dmg_requests": 0,
+        "zip_requests": 11,
+        "verification_requests": 11,
+        "checksum_requests": 0,
+        "total_asset_requests": 22
+      },
+      "signed": true,
+      "notarized": true,
+      "stapled": true,
+      "gatekeeper_verified": true,
+      "release_run": "https://github.com/hash-panda/positionscope/actions/runs/42546703521"
+    },
+    "all_release_count": 26,
+    "all_release_asset_requests": 651,
+    "unreleased_main_changes": true
+  },
+  "site": {
+    "project_version": 22,
+    "status": "active",
+    "audience": "public",
+    "url": "https://positionscope.funagent.app",
+    "updated_at": "2026-11-09T02:03:36.470617Z",
+    "browser_observation": {
+      "observed_at": "2026-12-14T02:50:00Z",
+      "html_paths_verified": ["/", "/download/", "/guides/portfolio-risk/"],
+      "metadata_paths_verified": ["/robots.txt", "/sitemap.xml", "/release.json"],
+      "download_version": "0.2.10",
+      "canonical_and_h1_match": true,
+      "profitability_boundary_present": true
+    },
+    "deployed_this_period": false,
+    "search_indexing": null,
+    "limitation": "Control-plane and point-in-time browser results do not prove global uptime, crawling, indexing, AI citation, visits or conversion."
+  },
+  "growth": {
+    "search_console": null,
+    "bing_webmaster": null,
+    "visits": null,
+    "confirmed_activation": null,
+    "w1_retention": null,
+    "paid_users": null,
+    "revenue": null,
+    "refunds": null,
+    "channel_cost": null,
+    "total_cost": null,
+    "support_hours": null,
+    "external_testers": null,
+    "external_feedback_count": null
+  },
+  "profitability_evidence": {
+    "continuous_forward_days": null,
+    "independent_decision_samples": null,
+    "market_regime_coverage": null,
+    "fees": null,
+    "funding": null,
+    "slippage": null,
+    "model_cost": null,
+    "net_pnl_after_estimated_costs": null,
+    "max_drawdown": null,
+    "cash_benchmark_delta": null,
+    "simple_rule_benchmark_delta": null,
+    "conclusion": "No evidence this period establishes a repeatable profitable edge. Synthetic regressions are engineering evidence, not market performance samples."
+  },
+  "decisions": {
+    "positioning": "Keep Binance USD-M public evidence, traceable AI research, local paper validation and read-only portfolio review; stable profit remains a research question.",
+    "pricing": "Keep the open-source core; historical price points remain interview hypotheses only.",
+    "channels": "Keep website and GitHub only until Search Console/Bing reports and one explicitly authorized brand channel are available.",
+    "investment": "Continue bounded simulation reliability work; defer paid acquisition, payment, new paid model/data spend and community expansion."
+  },
+  "boundaries": [
+    "No user device, real account, real holding, API key, model response, model billing or installation data was read.",
+    "The current public binary is v0.2.10; the four paper-experiment changes on main are not signed release artifacts.",
+    "Synthetic macOS checks and signed release automation do not verify the Keychain prompt, native UI, autostart or real account on the user's Mac.",
+    "Paper and research outcomes do not prove real trading profitability or product value."
+  ],
+  "sources": [
+    "https://api.github.com/repos/hash-panda/positionscope",
+    "https://api.github.com/repos/hash-panda/positionscope/releases?per_page=100",
+    "https://github.com/hash-panda/positionscope/actions/runs/49190633959",
+    "https://github.com/hash-panda/positionscope/actions/runs/49190633947",
+    "https://positionscope.funagent.app/release.json",
+    "https://github.com/freqtrade/freqtrade/releases/tag/2026.11",
+    "https://github.com/binance/binance-connector-java/blob/master/clients/derivatives-trading-usds-futures/CHANGELOG.md",
+    "https://developers.google.com/search/blog/2026/12/search-console-api-ai-platforms"
+  ]
+}
