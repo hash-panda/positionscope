@@ -7,8 +7,9 @@ interface BudgetView { equity: string | null; gross: string | null }
 // Contract version, not an attestation of market provenance. Future callers must verify the executor input.
 interface ExecutionAmounts { version: 'visible-notional-v1'; notional: string; fee: string }
 type AmountVersion = 'visible-notional-v1' | 'legacy-price-v1';
+interface QuantityRules { stepSize: string; minQty: string; maxQty: string }
 export type BudgetEvent =
-  | { kind: 'reserve'; id: string; orderId: string; quantity: string; cap: string; feeRate: string; view: BudgetView; direction?: 'long' | 'short'; symbol?: string; amountVersion?: AmountVersion }
+  | { kind: 'reserve'; id: string; orderId: string; quantity: string; cap: string; feeRate: string; view: BudgetView; direction?: 'long' | 'short'; symbol?: string; amountVersion?: AmountVersion; quantityRules?: QuantityRules }
   | { kind: 'fill'; id: string; orderId: string; quantity: string; price: string; view: BudgetView; postView?: BudgetView; positionMark?: string; execution?: ExecutionAmounts }
   | { kind: 'cancel'; id: string; orderId: string };
 
@@ -30,9 +31,16 @@ export function replayOpeningBudget(events: readonly BudgetEvent[], admissionPol
   if (policy) validatePolicy(policy);
   const orders: { id: string; quantity: string; remaining: string; cap: string; feeRate: string;
     status: 'pending' | 'partial' | 'filled' | 'cancelled'; notional: string; fees: string;
-    direction: 'long' | 'short' | null; symbol: string | null; admissionEquity: string | null; stop: string | null; entryCostNumerator: string; amountVersion: AmountVersion | null }[] = [];
+    direction: 'long' | 'short' | null; symbol: string | null; admissionEquity: string | null; stop: string | null; entryCostNumerator: string; amountVersion: AmountVersion | null; quantityRules: QuantityRules | null }[] = [];
   const seen = new Map<string, string>();
   const positive = (v: string) => { const n = d(v); if (n <= 0n) throw new Error('Invalid budget amount'); return n; };
+  const normalizeRules = (rules: QuantityRules | undefined): QuantityRules | null => {
+    if (rules === undefined) return null;
+    if (!rules) throw new Error('Invalid quantity rules');
+    const step = positive(rules.stepSize), minimum = positive(rules.minQty), maximum = positive(rules.maxQty);
+    if (minimum > maximum || step > maximum) throw new Error('Invalid quantity rules');
+    return { stepSize: f(step), minQty: f(minimum), maxQty: f(maximum) };
+  };
   const executionSignature = (value: ExecutionAmounts | undefined) => {
     if (value === undefined) return null;
     if (!value || value.version !== 'visible-notional-v1') throw new Error('Unknown execution amount version');
@@ -68,7 +76,7 @@ export function replayOpeningBudget(events: readonly BudgetEvent[], admissionPol
       const view = [event.view.equity === null ? null : f(d(event.view.equity)),
         event.view.gross === null ? null : f(d(event.view.gross))];
       signature = event.kind === 'reserve'
-        ? JSON.stringify([event.kind, event.orderId, f(d(event.quantity)), f(d(event.cap)), f(d(event.feeRate)), view, event.direction ?? null, event.symbol ?? null, event.amountVersion ?? null])
+        ? JSON.stringify([event.kind, event.orderId, f(d(event.quantity)), f(d(event.cap)), f(d(event.feeRate)), view, event.direction ?? null, event.symbol ?? null, event.amountVersion ?? null, normalizeRules(event.quantityRules)])
         : JSON.stringify([event.kind, event.orderId, f(d(event.quantity)), f(d(event.price)), view,
           event.postView ? [event.postView.equity === null ? null : f(d(event.postView.equity)), event.postView.gross === null ? null : f(d(event.postView.gross))] : null,
           event.positionMark === undefined ? null : f(d(event.positionMark)), executionSignature(event.execution)]);
@@ -81,6 +89,10 @@ export function replayOpeningBudget(events: readonly BudgetEvent[], admissionPol
     if (event.kind === 'reserve') {
       if (order) throw new Error('Duplicate budget order');
       const q = positive(event.quantity), cap = positive(event.cap), rate = d(event.feeRate);
+      const quantityRules = normalizeRules(event.quantityRules);
+      if (quantityRules && (q % d(quantityRules.stepSize) !== 0n || q < d(quantityRules.minQty) || q > d(quantityRules.maxQty))) {
+        throw new Error('Parent quantity violates frozen rules');
+      }
       if (rate < 0n || rate > SCALE) throw new Error('Invalid budget fee rate');
       if (policy) {
         if (event.direction !== 'long' && event.direction !== 'short') throw new Error('Unknown opening direction');
@@ -104,7 +116,7 @@ export function replayOpeningBudget(events: readonly BudgetEvent[], admissionPol
       if (amount > a) throw new Error('Insufficient opening budget');
       orders.push({ id: event.orderId, quantity: f(q), remaining: f(q), cap: f(cap), feeRate: f(rate),
         status: 'pending', notional: '0', fees: '0', direction: policy ? event.direction! : null, symbol: policy ? event.symbol! : null,
-        admissionEquity: policy ? f(d(event.view.equity)) : null, stop: null, entryCostNumerator: '0', amountVersion: event.amountVersion ?? null });
+        admissionEquity: policy ? f(d(event.view.equity)) : null, stop: null, entryCostNumerator: '0', amountVersion: event.amountVersion ?? null, quantityRules });
       lastAvailable = f(a - amount);
     } else {
       if (!order || order.status === 'filled' || order.status === 'cancelled') throw new Error('Terminal or missing budget order');
@@ -117,6 +129,8 @@ export function replayOpeningBudget(events: readonly BudgetEvent[], admissionPol
         const amountVersion: AmountVersion = event.execution === undefined ? 'legacy-price-v1' : 'visible-notional-v1';
         if (order.amountVersion !== null && order.amountVersion !== amountVersion) throw new Error('Order amount version changed');
         const q = positive(event.quantity), price = positive(event.price);
+        // Minimum quantity applies to the admitted parent, not to its partial fills or valid tail.
+        if (order.quantityRules && q % d(order.quantityRules.stepSize) !== 0n) throw new Error('Fill quantity violates frozen step');
         if (q > d(order.remaining) || price > d(order.cap)) throw new Error('Fill exceeds frozen budget');
         const remainder = d(order.remaining) - q;
         const after = reserve(remainder, d(order.cap), d(order.feeRate));

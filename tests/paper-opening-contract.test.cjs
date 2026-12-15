@@ -19,6 +19,33 @@ function exactFill(fill,id='fill') {
   return {kind:'fill',id,orderId:'parent',quantity:fill.quantity,price:fill.price,view:{equity:'1000',gross:'0'},
     execution:{version:'visible-notional-v1',notional:fill.notional,fee:fill.fee}};
 }
+test('frozen quantity rules reject invalid parents and off-step fills without rounding', () => {
+  const quantityRules={stepSize:'0.1',minQty:'0.2',maxQty:'3'}, admission={...reserve,quantityRules};
+  for(const quantity of ['0.1','2.05','3.1']) assert.throws(()=>budget([{...admission,quantity}]),/Parent quantity/);
+  for(const rules of [null,{...quantityRules,stepSize:'0'},{...quantityRules,minQty:'4'},{...quantityRules,maxQty:'0.01'}]) {
+    assert.throws(()=>budget([{...admission,quantityRules:rules}]));
+  }
+  const fill={kind:'fill',id:'one',orderId:'parent',quantity:'0.15',price:'100',view:{equity:'1000',gross:'0'}};
+  assert.throws(()=>budget([admission,fill]),/frozen step/);
+  assert.equal(budget([reserve,fill]).orders[0].quantityRules,null,'missing filters stay explicitly unchecked');
+  assert.equal(budget([admission,{...fill,quantity:'0.1'}]).orders[0].remaining,'1.9');
+  const legal={...fill,quantity:'1.9'}, commands=[admission,legal,{...legal,id:'two',quantity:'0.1'}];
+  const before=JSON.stringify(commands), result=budget(commands);
+  assert.equal(result.orders[0].status,'filled');
+  assert.deepEqual(result.orders[0].quantityRules,quantityRules);
+  assert.deepEqual(budget(JSON.parse(JSON.stringify([...commands,legal]))),result);
+  assert.equal(JSON.stringify(commands),before);
+});
+test('quantity rules normalize retries and cannot be replaced or removed after reservation', () => {
+  const quantityRules={stepSize:'0.1',minQty:'0.2',maxQty:'3'}, admission={...reserve,quantityRules};
+  const normalized={...admission,quantityRules:{stepSize:'0.10',minQty:'0.200',maxQty:'3.0'}};
+  assert.deepEqual(budget([admission,normalized]),budget([admission]));
+  for(const rules of [undefined,{...quantityRules,stepSize:'0.01'},{...quantityRules,maxQty:'4'}]) {
+    assert.throws(()=>budget([admission,{...admission,quantityRules:rules}]),/Conflicting/);
+  }
+  const result=budget([admission]);quantityRules.stepSize='0.001';
+  assert.equal(result.orders[0].quantityRules.stepSize,'0.1','frozen result does not alias caller rules');
+});
 test('opening modules reconcile a partial fill and cancellation without refunding execution costs', () => {
   for (const buy of [true,false]) {
     const events=[quote('book',2000,'42','0.8'),{kind:'cancel',id:'cancel',at:3000,orderId:'parent'}];
