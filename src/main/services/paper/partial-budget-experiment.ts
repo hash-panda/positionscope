@@ -8,15 +8,17 @@ interface BudgetView { equity: string | null; gross: string | null }
 interface ExecutionAmounts { version: 'visible-notional-v1'; notional: string; fee: string }
 type AmountVersion = 'visible-notional-v1' | 'legacy-price-v1';
 interface QuantityRules { stepSize: string; minQty: string; maxQty: string }
+interface Validity { at: number; expiresAt: number }
 export type BudgetEvent =
-  | { kind: 'reserve'; id: string; orderId: string; quantity: string; cap: string; feeRate: string; view: BudgetView; direction?: 'long' | 'short'; symbol?: string; amountVersion?: AmountVersion; quantityRules?: QuantityRules }
-  | { kind: 'fill'; id: string; orderId: string; quantity: string; price: string; view: BudgetView; postView?: BudgetView; positionMark?: string; execution?: ExecutionAmounts }
-  | { kind: 'cancel'; id: string; orderId: string };
+  | { kind: 'reserve'; id: string; orderId: string; quantity: string; cap: string; feeRate: string; view: BudgetView; direction?: 'long' | 'short'; symbol?: string; amountVersion?: AmountVersion; quantityRules?: QuantityRules; validity?: Validity }
+  | { kind: 'fill'; id: string; orderId: string; quantity: string; price: string; view: BudgetView; postView?: BudgetView; positionMark?: string; execution?: ExecutionAmounts; at?: number }
+  | { kind: 'cancel'; id: string; orderId: string; at?: number }
+  | { kind: 'expire'; id: string; orderId: string; at: number };
 
 /** Isolated opening-budget arithmetic only. No production admission, quotes, ledger or network.
  * Views must be independently verified by the future caller; this module cannot attest freshness.
  * Policy arithmetic/slots are opt-in and cover only this replay's orders. A complete cycle inventory
- * is required before production use; step checks, expiry, watermarks, exits and durable batches remain separate gates.
+ * is required before production use; source freshness, watermarks, exits and durable batches remain separate gates.
  */
 export function replayOpeningBudget(events: readonly BudgetEvent[], admissionPolicy?: PaperPolicy) {
   // One policy for this isolated replay. The caller must retain it alongside the event journal.
@@ -30,10 +32,19 @@ export function replayOpeningBudget(events: readonly BudgetEvent[], admissionPol
   };
   if (policy) validatePolicy(policy);
   const orders: { id: string; quantity: string; remaining: string; cap: string; feeRate: string;
-    status: 'pending' | 'partial' | 'filled' | 'cancelled'; notional: string; fees: string;
-    direction: 'long' | 'short' | null; symbol: string | null; admissionEquity: string | null; stop: string | null; entryCostNumerator: string; amountVersion: AmountVersion | null; quantityRules: QuantityRules | null }[] = [];
+    status: 'pending' | 'partial' | 'filled' | 'cancelled' | 'expired'; notional: string; fees: string;
+    direction: 'long' | 'short' | null; symbol: string | null; admissionEquity: string | null; stop: string | null; entryCostNumerator: string; amountVersion: AmountVersion | null; quantityRules: QuantityRules | null; validity: Validity | null; lastEventAt: number | null }[] = [];
   const seen = new Map<string, string>();
   const positive = (v: string) => { const n = d(v); if (n <= 0n) throw new Error('Invalid budget amount'); return n; };
+  const timestamp = (at: number) => {
+    if (!Number.isSafeInteger(at) || at < 0) throw new Error('Invalid budget time');
+    return at;
+  };
+  const normalizeValidity = (value: Validity | undefined): Validity | null => {
+    if (value === undefined) return null;
+    if (!value || timestamp(value.expiresAt) <= timestamp(value.at)) throw new Error('Invalid budget validity');
+    return { at: value.at, expiresAt: value.expiresAt };
+  };
   const normalizeRules = (rules: QuantityRules | undefined): QuantityRules | null => {
     if (rules === undefined) return null;
     if (!rules) throw new Error('Invalid quantity rules');
@@ -53,7 +64,7 @@ export function replayOpeningBudget(events: readonly BudgetEvent[], admissionPol
     const n = ceilPositive(q * cap, SCALE);
     return n + ceilPositive(n * rate, SCALE);
   };
-  const remainingReserve = (o: typeof orders[number]) => o.status === 'cancelled' ? 0n : reserve(d(o.remaining), d(o.cap), d(o.feeRate));
+  const remainingReserve = (o: typeof orders[number]) => o.status === 'cancelled' || o.status === 'expired' ? 0n : reserve(d(o.remaining), d(o.cap), d(o.feeRate));
   const totalReserve = () => orders.reduce((sum, o) => sum + remainingReserve(o), 0n);
   const available = (view: BudgetView) => {
     if (view.equity === null || view.gross === null) throw new Error('Unknown budget valuation');
@@ -62,12 +73,14 @@ export function replayOpeningBudget(events: readonly BudgetEvent[], admissionPol
     return equity - gross - totalReserve(); // Preserve negative availability.
   };
   let lastAvailable: string | null = null;
+  let lastAt: number | null = null;
   for (const event of events) {
-    if (!['reserve', 'fill', 'cancel'].includes(event.kind)) throw new Error('Unknown budget event');
+    if (!['reserve', 'fill', 'cancel', 'expire'].includes(event.kind)) throw new Error('Unknown budget event');
     identifier(event.id); identifier(event.orderId);
     // Fixed fields and normalized decimal strings make semantic retries deterministic.
     let signature: string;
-    if (event.kind === 'cancel') signature = JSON.stringify([event.kind, event.orderId]);
+    if (event.kind !== 'reserve' && event.at !== undefined) timestamp(event.at);
+    if (event.kind === 'cancel' || event.kind === 'expire') signature = JSON.stringify([event.kind, event.orderId, event.at ?? null]);
     else {
       if (event.kind === 'reserve' && event.amountVersion !== undefined &&
           event.amountVersion !== 'visible-notional-v1' && event.amountVersion !== 'legacy-price-v1') {
@@ -76,20 +89,23 @@ export function replayOpeningBudget(events: readonly BudgetEvent[], admissionPol
       const view = [event.view.equity === null ? null : f(d(event.view.equity)),
         event.view.gross === null ? null : f(d(event.view.gross))];
       signature = event.kind === 'reserve'
-        ? JSON.stringify([event.kind, event.orderId, f(d(event.quantity)), f(d(event.cap)), f(d(event.feeRate)), view, event.direction ?? null, event.symbol ?? null, event.amountVersion ?? null, normalizeRules(event.quantityRules)])
+        ? JSON.stringify([event.kind, event.orderId, f(d(event.quantity)), f(d(event.cap)), f(d(event.feeRate)), view, event.direction ?? null, event.symbol ?? null, event.amountVersion ?? null, normalizeRules(event.quantityRules), normalizeValidity(event.validity)])
         : JSON.stringify([event.kind, event.orderId, f(d(event.quantity)), f(d(event.price)), view,
           event.postView ? [event.postView.equity === null ? null : f(d(event.postView.equity)), event.postView.gross === null ? null : f(d(event.postView.gross))] : null,
-          event.positionMark === undefined ? null : f(d(event.positionMark)), executionSignature(event.execution)]);
+          event.positionMark === undefined ? null : f(d(event.positionMark)), executionSignature(event.execution), event.at ?? null]);
     }
     if (seen.has(event.id)) {
       if (seen.get(event.id) !== signature) throw new Error('Conflicting budget event');
       continue;
     }
+    const eventAt = event.kind === 'reserve' ? normalizeValidity(event.validity)?.at : event.at;
+    if (eventAt !== undefined && lastAt !== null && eventAt < lastAt) throw new Error('Unknown or backwards budget time');
     const order = orders.find(o => o.id === event.orderId);
     if (event.kind === 'reserve') {
       if (order) throw new Error('Duplicate budget order');
       const q = positive(event.quantity), cap = positive(event.cap), rate = d(event.feeRate);
       const quantityRules = normalizeRules(event.quantityRules);
+      const validity = normalizeValidity(event.validity);
       if (quantityRules && (q % d(quantityRules.stepSize) !== 0n || q < d(quantityRules.minQty) || q > d(quantityRules.maxQty))) {
         throw new Error('Parent quantity violates frozen rules');
       }
@@ -99,7 +115,7 @@ export function replayOpeningBudget(events: readonly BudgetEvent[], admissionPol
         if (!isBinanceUsdtPerpetualSymbol(event.symbol)) throw new Error('Unknown opening symbol');
         // Cancellation releases only the unfilled order: any filled quantity still occupies a slot.
         // This opening-only replay has no close event, so filled positions remain occupied.
-        const occupied = orders.filter(o => o.status !== 'cancelled' || d(o.remaining) < d(o.quantity));
+        const occupied = orders.filter(o => (o.status !== 'cancelled' && o.status !== 'expired') || d(o.remaining) < d(o.quantity));
         if (occupied.some(o => o.symbol === event.symbol)) throw new Error('Opening symbol already occupied');
         if (occupied.length >= policy.maxPositions) throw new Error('Opening position slots exceeded');
         if (rate * 10000n !== BigInt(policy.feeBps) * SCALE) throw new Error('Admission fee policy mismatch');
@@ -116,13 +132,18 @@ export function replayOpeningBudget(events: readonly BudgetEvent[], admissionPol
       if (amount > a) throw new Error('Insufficient opening budget');
       orders.push({ id: event.orderId, quantity: f(q), remaining: f(q), cap: f(cap), feeRate: f(rate),
         status: 'pending', notional: '0', fees: '0', direction: policy ? event.direction! : null, symbol: policy ? event.symbol! : null,
-        admissionEquity: policy ? f(d(event.view.equity)) : null, stop: null, entryCostNumerator: '0', amountVersion: event.amountVersion ?? null, quantityRules });
+        admissionEquity: policy ? f(d(event.view.equity)) : null, stop: null, entryCostNumerator: '0', amountVersion: event.amountVersion ?? null, quantityRules, validity, lastEventAt: validity?.at ?? null });
       lastAvailable = f(a - amount);
     } else {
-      if (!order || order.status === 'filled' || order.status === 'cancelled') throw new Error('Terminal or missing budget order');
+      if (!order || order.status === 'filled' || order.status === 'cancelled' || order.status === 'expired') throw new Error('Terminal or missing budget order');
+      if (order.validity) {
+        if (event.at === undefined || timestamp(event.at) < order.lastEventAt!) throw new Error('Unknown or backwards budget time');
+        if (event.kind === 'fill' && (event.at <= order.validity.at || event.at >= order.validity.expiresAt)) throw new Error('Fill outside frozen validity');
+      }
+      if (event.kind === 'expire' && (!order.validity || event.at === undefined || event.at < order.validity.expiresAt)) throw new Error('Unverified budget expiry');
       const before = remainingReserve(order);
-      if (event.kind === 'cancel') {
-        order.status = 'cancelled';
+      if (event.kind === 'cancel' || event.kind === 'expire') {
+        order.status = event.kind === 'cancel' ? 'cancelled' : 'expired';
         // No fresh view was supplied: do not carry a stale availability across cancellation.
         lastAvailable = null;
       } else {
@@ -189,8 +210,10 @@ export function replayOpeningBudget(events: readonly BudgetEvent[], admissionPol
         order.stop = stop === null ? null : f(stop);
         lastAvailable = f(postAvailable === null ? a + before - after - notional - fee : postAvailable);
       }
+      if (order.validity) order.lastEventAt = event.at!;
     }
     seen.set(event.id, signature);
+    if (eventAt !== undefined) lastAt = eventAt;
   }
   return { orders, reserved: f(totalReserve()), availableAfterLastEvent: lastAvailable, admissionPolicy: policy };
 }

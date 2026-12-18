@@ -70,9 +70,42 @@ test('an expiry preserves the provisional fill but still requires an explicit bu
   const commands=[reserve,{kind:'fill',id:'fill',orderId:'parent',quantity:fill.quantity,price:fill.price,view:{equity:'1000',gross:'0'}}];
   const held=budget(commands); assert.equal(held.reserved,'121.2606');
   assertReconciled(result,held.orders[0]);
-  // Current budget API has no expiry kind; production needs a versioned atomic expiry/release.
-  assert.throws(()=>budget([...commands,{kind:'expire',id:'expire',orderId:'parent'}]),/Unknown budget event/);
+  // Untimed legacy experiments cannot attest expiry; production still needs an atomic lifecycle.
+  assert.throws(()=>budget([...commands,{kind:'expire',id:'expire',orderId:'parent',at:10000}]),/Unverified budget expiry/);
   assert.equal(budget([...commands,{kind:'cancel',id:'release',orderId:'parent'}]).reserved,'0');
+});
+test('frozen validity rejects missing, backwards and out-of-window fill times', () => {
+  const admission={...reserve,validity:{at:0,expiresAt:3000}};
+  const fill={kind:'fill',id:'first',orderId:'parent',quantity:'0.8',price:'100',view:{equity:'1000',gross:'0'},at:1000};
+  for(const validity of [null,{at:-1,expiresAt:3000},{at:0,expiresAt:0},{at:0,expiresAt:Infinity}]) assert.throws(()=>budget([{...reserve,validity}]));
+  for(const at of [undefined,NaN,-1,0,3000,4000]) assert.throws(()=>budget([admission,{...fill,at}]));
+  assert.throws(()=>budget([admission,fill,{...fill,id:'second',at:999}]),/backwards/);
+  assert.throws(()=>budget([admission,{...admission,validity:{at:0,expiresAt:4000}}]),/Conflicting/);
+  assert.throws(()=>budget([admission,fill,{...fill,at:1001}]),/Conflicting/);
+  assert.equal(budget([reserve,{...fill,at:undefined}]).orders[0].validity,null);
+});
+test('expiry releases only remaining reserve and preserves executed cost and retry identity', () => {
+  const admission={...reserve,validity:{at:0,expiresAt:3000}};
+  const fill={kind:'fill',id:'first',orderId:'parent',quantity:'0.8',price:'100',view:{equity:'1000',gross:'0'},at:1000};
+  const expiry={kind:'expire',id:'expiry',orderId:'parent',at:3000};
+  assert.throws(()=>budget([admission,fill,{...expiry,at:2999}]),/Unverified budget expiry/);
+  assert.throws(()=>budget([admission,fill,{kind:'cancel',id:'cancel',orderId:'parent',at:999}]),/backwards/);
+  const commands=[admission,fill,expiry], before=JSON.stringify(commands), result=budget(commands), o=result.orders[0];
+  assert.equal(o.status,'expired');assert.equal(o.remaining,'1.2');assert.equal(o.notional,'80');assert.equal(o.fees,'0.04');
+  assert.equal(result.reserved,'0');assert.equal(result.availableAfterLastEvent,null);assert.equal(o.lastEventAt,3000);
+  assert.deepEqual(budget(JSON.parse(JSON.stringify([...commands,fill,expiry]))),result);
+  assert.throws(()=>budget([...commands,{...fill,id:'new-fill',at:3001}]),/Terminal/);
+  assert.equal(JSON.stringify(commands),before);
+});
+test('expired unfilled orders release slots while expired partial positions remain occupied', () => {
+  const policy={...DEFAULT_PAPER_POLICY,allocationBps:2500};
+  const admission={...reserve,symbol:'BTCUSDT',direction:'long',validity:{at:0,expiresAt:3000}};
+  const expiry={kind:'expire',id:'expiry',orderId:'parent',at:3000};
+  const next={...admission,id:'next',orderId:'next',validity:{at:3000,expiresAt:6000}};
+  assert.equal(budget([admission,expiry,next],policy).orders.length,2);
+  assert.throws(()=>budget([admission,expiry,{...next,validity:{at:2999,expiresAt:6000}}],policy),/backwards/);
+  const fill={kind:'fill',id:'first',orderId:'parent',quantity:'0.8',price:'100',view:{equity:'1000',gross:'0'},positionMark:'100',postView:{equity:'999.96',gross:'80'},at:1000};
+  assert.throws(()=>budget([admission,fill,expiry,next],policy),/symbol already occupied/);
 });
 test('truncated weighted price cannot substitute for exact executed notional at the module boundary', () => {
   const parent={...order,quantity:'3'};
