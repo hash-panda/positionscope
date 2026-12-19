@@ -9,6 +9,31 @@ const book = Object.freeze({
   stepSize: '0.001', minQty: '0.001', maxQty: '1000', minNotional: '5',
 });
 const policy = Object.freeze({ feeBps: 5, slippageBps: 2 });
+test('an average at the cap cannot conceal an over-cap level or consume its depth', () => {
+  const depth={...book,asks:[['90','1'],['110','1']],bids:[['110','1'],['90','1']]}, free={feeBps:0,slippageBps:0};
+  for(const buy of [true,false]) {
+    const legacy=consumeVisibleLiquidity(depth,buy,[{id:'old',quantity:decimal('2')}],free)[0];
+    assert.equal(legacy.averagePrice,'100');
+    const before=JSON.stringify(depth);
+    const fills=consumeVisibleLiquidity(depth,buy,[{id:'capped',quantity:decimal('2'),maxExecutionPrice:decimal('100')},
+      {id:'next',quantity:decimal('2'),maxExecutionPrice:decimal('110')}],free);
+    assert.equal(fills[0].filledQuantity,buy?'1':'0');
+    assert.equal(fills[0].status,buy?'partial':'unfilled');
+    assert.equal(fills[1].filledQuantity,buy?'1':'2','blocked depth stays available to later eligible orders');
+    assert.equal(JSON.stringify(depth),before);
+  }
+});
+test('caps include slippage, exact rounding and invalid input rather than display averages', () => {
+  const depth={...book,asks:[['100','1']],bids:[['100','1']]};
+  for(const buy of [true,false]) {
+    const cap=decimal(buy?'100.02':'99.98');
+    assert.equal(consumeVisibleLiquidity(depth,buy,[{id:'boundary',quantity:decimal('1'),maxExecutionPrice:cap}],policy)[0].status,'filled');
+    assert.equal(consumeVisibleLiquidity(depth,buy,[{id:'outside',quantity:decimal('1'),maxExecutionPrice:cap-1n}],policy)[0].status,'unfilled');
+  }
+  for(const cap of [0n,-1n,null,'100']) assert.throws(()=>consumeVisibleLiquidity(depth,true,[{id:'invalid',quantity:decimal('1'),maxExecutionPrice:cap}],policy));
+  const precision={...depth,asks:[['100.000000000001','0.001']]};
+  assert.equal(consumeVisibleLiquidity(precision,true,[{id:'precision',quantity:decimal('0.001'),maxExecutionPrice:decimal('100.000000000001')}],{feeBps:0,slippageBps:0})[0].status,'unfilled');
+});
 
 test('sequential synthetic orders consume each visible ask only once', () => {
   const before = JSON.stringify(book);
