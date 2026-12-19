@@ -8,6 +8,7 @@ export interface PartialOrder {
   quantity: string;
   at: number;
   expiresAt: number;
+  cap?: string;
 }
 export interface ExperimentMark {
   symbol: string;
@@ -49,9 +50,12 @@ export function replayPartialOrders(
         !Number.isSafeInteger(order.expiresAt) || order.expiresAt <= order.at) {
       throw new Error('Invalid partial-order experiment input');
     }
+    const cap = order.cap === undefined ? null : d(order.cap);
+    if (cap !== null && cap <= 0n) throw new Error('Invalid partial-order cap');
     ids.add(order.id);
     return {
       ...order,
+      cap: cap === null ? null : f(cap),
       status: 'pending' as 'pending' | 'partial' | 'filled' | 'expired' | 'cancelled' | 'rejected',
       admission: (requireMinimumNotional ? 'unverified' : 'unchecked') as 'unverified' | 'unchecked' | 'admitted' | 'rejected',
       minimumNotionalEvidence: null as (ExperimentMark & { quantity: string; minimum: string }) | null,
@@ -128,6 +132,7 @@ export function replayPartialOrders(
     eligible.sort((a, b) => a.at - b.at);
     const fills = consumeVisibleLiquidity(book, buy, eligible.map(order => ({
       id: order.id, quantity: d(order.remaining), isRemainder: order.fills.length > 0,
+      maxExecutionPrice: order.cap === null ? undefined : d(order.cap),
     })), policy);
     fills.forEach((fill, index) => {
       if (fill.status === 'unfilled') return;

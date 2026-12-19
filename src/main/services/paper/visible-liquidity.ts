@@ -6,6 +6,8 @@ export interface VisibleLiquidityOrder {
   quantity: bigint;
   /** Caller has validated the parent order and already recorded a partial fill. */
   isRemainder?: boolean;
+  /** Upper bound on execution notional per unit, including modeled slippage, for either side. */
+  maxExecutionPrice?: bigint;
 }
 
 export interface VisibleLiquidityFill {
@@ -54,6 +56,8 @@ export function consumeVisibleLiquidity(
       throw new Error('Invalid visible-liquidity order');
     }
     ids.add(order.id);
+    const cap = order.maxExecutionPrice;
+    if (cap !== undefined && (typeof cap !== 'bigint' || cap <= 0n)) throw new Error('Invalid execution cap');
     let remaining = order.quantity;
     let filled = 0n;
     let rawNotional = 0n;
@@ -62,7 +66,20 @@ export function consumeVisibleLiquidity(
       const level = levels[levelIndex];
       const quantity = level.remaining < remaining ? level.remaining : remaining;
       const raw = level.price * quantity;
-      rawNotional += buy ? (raw + SCALE - 1n) / SCALE : raw / SCALE;
+      const levelRaw = buy ? (raw + SCALE - 1n) / SCALE : raw / SCALE;
+      const levelSlippage = cost(levelRaw, policy.slippageBps);
+      const levelNotional = buy ? levelRaw + levelSlippage : levelRaw - levelSlippage;
+      const nextRaw = rawNotional + levelRaw;
+      const nextSlippage = cost(nextRaw, policy.slippageBps);
+      const nextNotional = buy ? nextRaw + nextSlippage : nextRaw - nextSlippage;
+      if (cap !== undefined && (
+        level.price * BigInt(10000 + (buy ? policy.slippageBps : -policy.slippageBps)) > cap * 10000n ||
+        levelNotional * SCALE > quantity * cap ||
+        nextNotional * SCALE > (filled + quantity) * cap
+      )) break;
+      // A blocked level is neither consumed nor skipped for later orders. For sells this
+      // conservatively stops at the first over-budget bid; this is not an exchange limit order.
+      rawNotional = nextRaw;
       filled += quantity;
       remaining -= quantity;
       level.remaining -= quantity;

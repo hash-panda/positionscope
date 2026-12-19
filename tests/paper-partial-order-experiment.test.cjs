@@ -2,6 +2,19 @@ const test = require('node:test'), assert = require('node:assert/strict');
 const { replayPartialOrders } = require('../dist/main/services/paper/partial-order-experiment');
 const { decimal:d } = require('../dist/main/services/paper/decimal');
 const policy = {feeBps:5,slippageBps:2};
+test('a frozen parent cap survives later books without consuming over-cap liquidity', () => {
+ const parent={id:'capped',quantity:'2',at:1000,expiresAt:10000,cap:'100.02'};
+ const one=event('one',2000,'42','0.8'),two=event('two',3000,'43','2'),three=event('three',4000,'44','2');
+ two.book.asks=[['101','2']];
+ const journal=[one,two,three],before=JSON.stringify({parent,journal});
+ const partial=replayPartialOrders('BTCUSDT',true,[parent],journal.slice(0,2),policy)[0];
+ assert.equal(partial.remaining,'1.2');assert.equal(partial.fills.length,1);assert.equal(partial.cap,'100.02');
+ const result=replayPartialOrders('BTCUSDT',true,[parent],journal,policy);
+ assert.equal(result[0].status,'filled');assert.equal(result[0].fills.length,2);assert.equal(result[0].notional,'200.04');
+ assert.deepEqual(replayPartialOrders('BTCUSDT',true,[parent],JSON.parse(JSON.stringify([...journal,one])),policy),result);
+ for(const cap of ['0','-1',null]) assert.throws(()=>replayPartialOrders('BTCUSDT',true,[{...parent,cap}],journal,policy));
+ assert.equal(JSON.stringify({parent,journal}),before);
+});
 test('scarce depth follows decision time and preserves input order only for ties', () => {
  const input=[
   {id:'newer',quantity:'1',at:1500,expiresAt:10000},
