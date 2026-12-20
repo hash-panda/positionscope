@@ -15,10 +15,45 @@ function assertReconciled(matched, replayed) {
   assert.equal(replayed.notional,matched.notional,'execution notional must survive the bridge exactly');
   assert.equal(replayed.fees,matched.fees,'execution fees must survive the bridge exactly');
 }
-function exactFill(fill,id='fill') {
+function exactFill(fill,id=fill.id) {
   return {kind:'fill',id,orderId:'parent',quantity:fill.quantity,price:fill.price,view:{equity:'1000',gross:'0'},
     execution:{version:'visible-notional-v1',notional:fill.notional,fee:fill.fee}};
 }
+test('matcher-generated fill identity crosses capped, timed policy replay unchanged through expiry', () => {
+  const parent={...order,cap:'100.02',expiresAt:4000};
+  for(const buy of [true,false]) {
+    const one=quote('one',2000,'42','0.8'),blocked=quote('blocked',3000,'43','2','102'),late=quote('late',4000,'44','2');
+    if(!buy) { one.book.bids=[['100','0.8']];one.book.asks=[['101','0.8']];blocked.book.bids=[['102','2']];blocked.book.asks=[['103','2']]; }
+    const journal=[one,blocked,late], before=JSON.stringify({parent,journal});
+    const matched=match('BTCUSDT',buy,[parent],journal,policy)[0], fill=matched.fills[0];
+    assert.equal(fill.id,'one/parent');assert.equal(matched.status,'expired');assert.equal(matched.fills.length,1);
+    const command={...exactFill(fill),at:one.at,positionMark:'100'};
+    const pnl=buy?d(fill.quantity)*d('100')/SCALE-d(fill.notional):d(fill.notional)-d(fill.quantity)*d('100')/SCALE;
+    command.postView={equity:f(d('1000')+pnl-d(fill.fee)),gross:'80'};
+    const admission={...reserve,cap:parent.cap,symbol:'BTCUSDT',direction:buy?'long':'short',
+      amountVersion:'visible-notional-v1',quantityRules:{stepSize:one.book.stepSize,minQty:one.book.minQty,maxQty:one.book.maxQty},
+      validity:{at:parent.at,expiresAt:parent.expiresAt}};
+    const expiry={kind:'expire',id:'expiry',orderId:parent.id,at:late.at}, commands=[admission,command,expiry];
+    const result=budget(commands,{...DEFAULT_PAPER_POLICY,allocationBps:2500});
+    assertReconciled(matched,result.orders[0]);assert.equal(result.orders[0].remaining,matched.remaining);
+    assert.equal(result.orders[0].status,'expired');assert.equal(result.reserved,'0');assert.equal(result.availableAfterLastEvent,null);
+    assert.deepEqual(budget(JSON.parse(JSON.stringify([...commands,command,expiry])),{...DEFAULT_PAPER_POLICY,allocationBps:2500}),result);
+    assert.equal(JSON.stringify({parent,journal}),before);
+  }
+});
+test('composite fill identity requires two bounded safe parts and the correct parent', () => {
+  const fill=match('BTCUSDT',true,[order],[quote('one',2000,'42','0.8')],policy)[0].fills[0];
+  const command=exactFill(fill);
+  for(const id of [null,123,'one/other','../parent','one//parent','one/../parent','one/parent/extra','/parent','one/','a'.repeat(81)+'/parent']) {
+    assert.throws(()=>budget([reserve,{...command,id}]));
+  }
+  assert.throws(()=>budget([{...reserve,orderId:'one/parent'}]),/Invalid budget ID/);
+  assert.throws(()=>budget([reserve,{kind:'cancel',id:'one/parent',orderId:'parent'}]),/Invalid budget ID/);
+  const long='x'.repeat(80), q='q'.repeat(80);
+  assert.equal(budget([{...reserve,orderId:long},{...command,orderId:long,id:q+'/'+long}]).orders[0].remaining,'1.2');
+  assert.deepEqual(budget([reserve,command,command]),budget([reserve,command]));
+  assert.throws(()=>budget([reserve,command,{...command,quantity:'0.7'}]),/Conflicting/);
+});
 test('frozen quantity rules reject invalid parents and off-step fills without rounding', () => {
   const quantityRules={stepSize:'0.1',minQty:'0.2',maxQty:'3'}, admission={...reserve,quantityRules};
   for(const quantity of ['0.1','2.05','3.1']) assert.throws(()=>budget([{...admission,quantity}]),/Parent quantity/);
@@ -149,7 +184,7 @@ test('exact policy fills conserve post-fee equity and cumulative cost through tw
     const commands=[{...admission,direction:buy?'long':'short',view:{equity:'2000',gross:'0'}}];
     let equity=d('2000'),gross=0n;
     for(const fill of matched.fills) {
-      const command=exactFill(fill,fill.quoteId),q=d(fill.quantity),n=d(fill.notional);
+      const command=exactFill(fill),q=d(fill.quantity),n=d(fill.notional);
       command.view={equity:f(equity),gross:f(gross)};
       equity+=(buy? q*d('100')/SCALE-n : n-q*d('100')/SCALE)-d(fill.fee);
       gross+=q*d('100')/SCALE;
