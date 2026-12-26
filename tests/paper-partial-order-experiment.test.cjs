@@ -2,6 +2,23 @@ const test = require('node:test'), assert = require('node:assert/strict');
 const { replayPartialOrders } = require('../dist/main/services/paper/partial-order-experiment');
 const { decimal:d } = require('../dist/main/services/paper/decimal');
 const policy = {feeBps:5,slippageBps:2};
+test('runtime identities cannot coerce distinct JSON values into the same fill ID', () => {
+ const parent={id:'parent',quantity:'3',at:1000,expiresAt:10000};
+ const one=event('123',2000,'42','1'),two=event('next',3000,'43','1');
+ const before=JSON.stringify({parent,one,two});
+ for(const id of [null,undefined,123,0,true,false,[],{},['123']]) {
+  assert.throws(()=>replayPartialOrders('BTCUSDT',true,[{...parent,id}],[],policy),/Invalid partial-order/);
+  assert.throws(()=>replayPartialOrders('BTCUSDT',true,[parent],[{...one,id}],policy),/Invalid experiment event ID/);
+  assert.throws(()=>replayPartialOrders('BTCUSDT',true,[parent],[one,{kind:'cancel',id,at:3000,orderId:'parent'}],policy),/Invalid experiment event ID/);
+ }
+ // A numeric-looking string remains a valid identity and survives retries and JSON replay.
+ const result=replayPartialOrders('BTCUSDT',true,[parent],[one,two,one],policy);
+ assert.deepEqual(result[0].fills.map(f=>f.id),['123/parent','next/parent']);
+ assert.equal(result[0].remaining,'1');
+ const restored=JSON.parse(before);
+ assert.deepEqual(replayPartialOrders('BTCUSDT',true,[restored.parent],[restored.one,restored.two,restored.one],policy),result);
+ assert.equal(JSON.stringify({parent,one,two}),before);
+});
 test('a frozen parent cap survives later books without consuming over-cap liquidity', () => {
  const parent={id:'capped',quantity:'2',at:1000,expiresAt:10000,cap:'100.02'};
  const one=event('one',2000,'42','0.8'),two=event('two',3000,'43','2'),three=event('three',4000,'44','2');
