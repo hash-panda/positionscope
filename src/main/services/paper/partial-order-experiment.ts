@@ -45,7 +45,7 @@ export function replayPartialOrders(
 ) {
   const ids = new Set<string>();
   const results = orders.map(order => {
-    if (!/^[a-zA-Z0-9_-]{1,80}$/.test(order.id) || ids.has(order.id) ||
+    if (typeof order.id !== 'string' || !/^[a-zA-Z0-9_-]{1,80}$/.test(order.id) || ids.has(order.id) ||
         d(order.quantity) <= 0n || !Number.isSafeInteger(order.at) || order.at < 0 ||
         !Number.isSafeInteger(order.expiresAt) || order.expiresAt <= order.at) {
       throw new Error('Invalid partial-order experiment input');
@@ -73,7 +73,7 @@ export function replayPartialOrders(
   let lastAt = 0;
   let watermark: { updateId: bigint; observedAt: number } | undefined;
   for (const event of events) {
-    if (!/^[a-zA-Z0-9_-]{1,80}$/.test(event.id)) throw new Error('Invalid experiment event ID');
+    if (typeof event.id !== 'string' || !/^[a-zA-Z0-9_-]{1,80}$/.test(event.id)) throw new Error('Invalid experiment event ID');
     const encoded = JSON.stringify(event);
     const previous = seen.get(event.id);
     if (previous !== undefined) {
