@@ -1,0 +1,225 @@
+{
+  "date": "2026-12-28",
+  "timezone": "Asia/Shanghai",
+  "period_start": "2026-12-21T02:45:16Z",
+  "observed_at": "2026-12-28T02:48:31Z",
+  "observation_note": "Public GitHub point-in-time cumulative asset requests, including possible CI and repeat downloads. Sites and live HTTP checked separately.",
+  "repository": {
+    "id": 1111575703,
+    "default_branch": "main",
+    "main_commit": "ed3409f84918149cb288ab2b24950b5e5308c0fb",
+    "stars": 0,
+    "forks": 0,
+    "watch_subscribers": 0,
+    "open_issue_numbers": [
+      3,
+      7,
+      23,
+      93,
+      120
+    ],
+    "open_pull_request_numbers": [
+      123,
+      124,
+      125,
+      127,
+      128,
+      137
+    ]
+  },
+  "delivery": {
+    "merged_pull_request_numbers": [
+      138,
+      139
+    ],
+    "product_code_pull_request_numbers": [
+      139
+    ],
+    "documentation_pull_request_numbers": [
+      138
+    ],
+    "main_node_tests": 287,
+    "main_python_tests": 25,
+    "main_ci": {
+      "run": 51879275177,
+      "result": "success"
+    },
+    "pending_pr": {
+      "number": 137,
+      "head": "58a8dc6f55826cef237486f45383c75f688ab1dd",
+      "run": 52036242462,
+      "attempt": 2,
+      "checks": "success",
+      "storage_macos": "failure",
+      "quality": "failure",
+      "metadata_http_status": 403,
+      "rate_limit_remaining": 0
+    },
+    "signed_workflow": {
+      "run": 51879275147,
+      "quality": "success",
+      "sign": "skipped",
+      "publish": "skipped"
+    },
+    "latest_release": {
+      "tag": "v0.2.10",
+      "published_at": "2026-11-09T01:57:12Z",
+      "source_commit": "f1319518832bd00f667f86deacbcf7d41548f6c3",
+      "assets": [
+        {
+          "name": "PositionScope-0.2.10-arm64-verification.json",
+          "requests": 81
+        },
+        {
+          "name": "PositionScope-0.2.10-arm64.dmg",
+          "requests": 9
+        },
+        {
+          "name": "PositionScope-0.2.10-arm64.zip",
+          "requests": 80
+        },
+        {
+          "name": "PositionScope-0.2.10-x64-verification.json",
+          "requests": 2
+        },
+        {
+          "name": "PositionScope-0.2.10-x64.dmg",
+          "requests": 3
+        },
+        {
+          "name": "PositionScope-0.2.10-x64.zip",
+          "requests": 2
+        },
+        {
+          "name": "SHA256SUMS.txt",
+          "requests": 4
+        }
+      ],
+      "dmg_requests": 12,
+      "zip_requests": 82,
+      "verification_requests": 83,
+      "checksum_requests": 4,
+      "total_asset_requests": 181,
+      "delta_since_2026_12_21": {
+        "dmg_requests": 0,
+        "zip_requests": 3,
+        "verification_requests": 3,
+        "checksum_requests": 0,
+        "total_asset_requests": 6
+      },
+      "signed": true,
+      "notarized": true,
+      "stapled": true,
+      "gatekeeper_verified": true,
+      "release_run": 42546703521
+    },
+    "all_release_count": 26,
+    "all_release_asset_requests": 668,
+    "delta_all_release_asset_requests": 7
+  },
+  "site": {
+    "status": "active",
+    "version": 22,
+    "access": "public",
+    "updated": "2026-11-09T02:03:36.470617+00:00",
+    "http_observed_at": "2026-12-28T02:49:02.866Z",
+    "paths": [
+      {
+        "path": "/",
+        "http_status": 200,
+        "verified": true,
+        "reason": "matched",
+        "checks": {
+          "indexable_header": true,
+          "html_type": true,
+          "canonical": true,
+          "indexable_meta": true,
+          "structured_version": true
+        }
+      },
+      {
+        "path": "/download/",
+        "http_status": 200,
+        "verified": true,
+        "reason": "matched",
+        "checks": {
+          "indexable_header": true,
+          "html_type": true,
+          "canonical": true,
+          "indexable_meta": true,
+          "download_links": true
+        }
+      },
+      {
+        "path": "/guides/portfolio-risk/",
+        "http_status": 200,
+        "verified": true,
+        "reason": "matched",
+        "checks": {
+          "indexable_header": true,
+          "html_type": true,
+          "canonical": true,
+          "indexable_meta": true
+        }
+      },
+      {
+        "path": "/robots.txt",
+        "http_status": 200,
+        "verified": true,
+        "reason": "matched",
+        "checks": {
+          "indexable_header": true,
+          "robots_policy": true
+        }
+      },
+      {
+        "path": "/sitemap.xml",
+        "http_status": 200,
+        "verified": true,
+        "reason": "matched",
+        "checks": {
+          "indexable_header": true,
+          "sitemap_routes": true
+        }
+      },
+      {
+        "path": "/release.json",
+        "http_status": 200,
+        "verified": true,
+        "reason": "matched",
+        "checks": {
+          "indexable_header": true,
+          "release_manifest": true
+        }
+      }
+    ],
+    "deployed_this_period": false,
+    "search_indexing": null
+  },
+  "growth": {
+    "search_console": null,
+    "bing_webmaster": null,
+    "visits": null,
+    "confirmed_activation": null,
+    "w1_retention": null,
+    "paid_users": null,
+    "revenue": null,
+    "refunds": null,
+    "channel_cost": null,
+    "total_cost": null,
+    "support_hours": null,
+    "external_testers": null,
+    "external_feedback_count": null,
+    "ai_citations": null
+  },
+  "profitability_evidence": {
+    "continuous_forward_days": null,
+    "independent_decision_samples": null,
+    "market_regime_coverage": null,
+    "estimated_cost_coverage": null,
+    "net_pnl_after_estimated_costs": null,
+    "max_drawdown": null,
+    "cash_benchmark_delta": null,
+    "simple_rule_benchmark_delta": null
+  }
+}
