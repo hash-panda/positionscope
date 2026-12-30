@@ -59,7 +59,7 @@ export function replayOpeningBudget(events: readonly BudgetEvent[], admissionPol
     if (fee < 0n) throw new Error('Invalid execution fee');
     return [value.version, f(notional), f(fee)];
   };
-  const identifier = (v: string) => { if (!/^[a-zA-Z0-9_-]{1,80}$/.test(v)) throw new Error('Invalid budget ID'); return v; };
+  const identifier = (v: string) => { if (typeof v !== 'string' || !/^[a-zA-Z0-9_-]{1,80}$/.test(v)) throw new Error('Invalid budget ID'); return v; };
   const reserve = (q: bigint, cap: bigint, rate: bigint) => {
     const n = ceilPositive(q * cap, SCALE);
     return n + ceilPositive(n * rate, SCALE);
@@ -76,7 +76,14 @@ export function replayOpeningBudget(events: readonly BudgetEvent[], admissionPol
   let lastAt: number | null = null;
   for (const event of events) {
     if (!['reserve', 'fill', 'cancel', 'expire'].includes(event.kind)) throw new Error('Unknown budget event');
-    identifier(event.id); identifier(event.orderId);
+    identifier(event.orderId);
+    // Preserve the matcher's quote-event/order identity instead of inventing a budget alias.
+    if (event.kind === 'fill' && typeof event.id === 'string' && event.id.includes('/')) {
+      const parts = event.id.split('/');
+      if (parts.length !== 2) throw new Error('Invalid budget fill identity');
+      parts.forEach(identifier);
+      if (parts[1] !== event.orderId) throw new Error('Invalid budget fill identity');
+    } else identifier(event.id);
     // Fixed fields and normalized decimal strings make semantic retries deterministic.
     let signature: string;
     if (event.kind !== 'reserve' && event.at !== undefined) timestamp(event.at);
